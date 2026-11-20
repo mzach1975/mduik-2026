@@ -4,4 +4,4 @@ dist/
 .wrangler/
 .wrangler-dry/
 *.log
-.DS_Store
+.DS_Storebackups/

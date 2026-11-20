@@ -108,7 +108,7 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - 2026-11-14: implemented CR-PR 2026-11-14 (PR-1, PR-2, CR-1..CR-7). Production finding: 4 of 5 teachers had no `ic_hash` (IC only on the login) — root cause of PR-2. 40 tests pass. Not yet committed/deployed.
 - 2026-11-18: implemented CR-PR 2026-11-17 (CR-1..CR-4). 44 tests pass. Committed `a5fca17`.
 - 2026-11-19: implemented CR-PR 2026-11-18 (classes, registration date, class, placement; `migrateCr20261118`). 51 tests pass. Committed `a1d2e62`.
-- 2026-11-20: implemented CR-PR 2026-11-20 (PR-1, PR-2, CR-1..CR-8 code; `migrateCr20261120`, `bootstrapSuperAdmin`). 57 tests pass.
+- 2026-11-20: implemented CR-PR 2026-11-20 (PR-1, PR-2, CR-1..CR-8; `migrateCr20261120`, `bootstrapSuperAdmin`). 57 tests pass. Committed `5ffdc46`, deploy `44705563139` OK. CR-8 done on production: export saved locally to `backups/mduik-db-pre-cr8-2026-11-20.sql` (git-ignored), 1,041 rows and 4 R2 files deleted, Super Admin created via `BOOTSTRAP_ADMIN` (secret deleted afterwards), must change password at first login.
 
 ## Next steps
 1. Download the `d1-backup-4a872d8…` artifact from run `42566803089` and store it permanently (expires after 30 days).
