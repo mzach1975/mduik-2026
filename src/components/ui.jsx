@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../i18n';
 import Icon from './Icon';
 
@@ -303,7 +304,8 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
   }, [open]);
 
   if (!open) return null;
-  return (
+  // Portal to <body>: a parent with backdrop-filter/transform (e.g. the public header) would otherwise clip the fixed overlay.
+  return createPortal(
     <div className="modal" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : 'Dialog'} onMouseDown={(e) => !persistent && e.target === e.currentTarget && onClose?.()}>
       <div className={`modal__panel modal__panel--${size} ${danger ? 'modal__panel--danger' : ''}`.trim()} ref={ref}>
         <div className="modal__head">
@@ -318,7 +320,8 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
         <div className="modal__body">{children}</div>
         {footer && <div className="modal__foot">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
