@@ -150,7 +150,7 @@ const en = {
     allClasses: 'All classes',
     allStatuses: 'All statuses',
     pageOf: 'Page {page} of {pages}',
-    showing: 'Showing {count} of {total}',
+    showing: 'Showing {from}–{to} of {total}',
     noAccess: 'You do not have access to this page.',
   },
   nav: {

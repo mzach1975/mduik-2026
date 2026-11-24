@@ -150,7 +150,7 @@ const bm = {
     allClasses: 'Semua kelas',
     allStatuses: 'Semua status',
     pageOf: 'Halaman {page} daripada {pages}',
-    showing: 'Memaparkan {count} daripada {total}',
+    showing: 'Memaparkan {from}–{to} daripada {total}',
     noAccess: 'Anda tiada akses ke halaman ini.',
   },
   nav: {
