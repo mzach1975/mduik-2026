@@ -61,7 +61,7 @@ test('CR-1/3/5: add student requires class and placement; registration date defa
   assert.equal(detail.data.student.placement, 'temp_boarding');
   // List filters by class and placement.
   const byPlacement = await t.call('adminA', 'GET', '/students?placement=boarding');
-  assert.deepEqual(byPlacement.data.students.map((s) => s.full_name), ['Ali']);
+  assert.deepEqual(byPlacement.data.students.map((s) => s.full_name), ['ALI']);
   assert.equal((await t.call('adminA', 'GET', '/students?classId=cls_a')).data.students.length, 2);
 });
 

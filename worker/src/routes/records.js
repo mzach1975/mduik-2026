@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { authMiddleware, requireRoles, encryptIc, hashIc, revokeAllSessions } from '../lib/auth.js';
-import { id, nowIso, today, readJson, bad, json, pageParams, pagingMeta, yearOf, stripIc, normalizeIc, validIc } from '../lib/util.js';
+import { id, nowIso, today, readJson, bad, json, pageParams, pagingMeta, yearOf, stripIc, normalizeIc, validIc, upperName } from '../lib/util.js';
 import {
   planParent,
   planFailure,
@@ -119,7 +119,7 @@ records.get('/students/:id', staffOnly, async (c) => {
 records.post('/students', requireRoles('school_admin'), async (c) => {
   const auth = c.get('auth');
   const body = await readJson(c);
-  const fullName = String(body.fullName || '').trim().slice(0, 160);
+  const fullName = upperName(body.fullName);
   if (!fullName) return bad('Nama pelajar diperlukan. / Student name is required.');
   const icError = studentIcError(body.ic);
   if (icError) return icError;
@@ -200,7 +200,10 @@ records.patch('/students/:id', requireRoles('school_admin'), async (c) => {
   const allowed = ['full_name', 'dob', 'gender', 'address', 'status'];
   const updates = {};
   for (const f of allowed) if (body[f] !== undefined) updates[f] = body[f];
-  if (updates.full_name !== undefined && !String(updates.full_name).trim()) return bad('Nama pelajar diperlukan. / Student name is required.');
+  if (updates.full_name !== undefined) {
+    updates.full_name = upperName(updates.full_name);
+    if (!updates.full_name) return bad('Nama pelajar diperlukan. / Student name is required.');
+  }
   if (body.status && !['active', 'withdrawn', 'graduated', 'applicant'].includes(body.status)) return bad('Status tidak sah. / Invalid status.');
   // CR-PR 2026-11-18: class (required once sent), placement and registration date; class changes are audited by name.
   let classNames = null;
@@ -726,7 +729,7 @@ records.patch('/parents/:id', requireRoles('school_admin'), async (c) => {
   const updates = {};
   if (body.fullName !== undefined) {
     if (!String(body.fullName).trim()) return bad('Nama diperlukan. / Name is required.');
-    updates.full_name = String(body.fullName).trim().slice(0, 160);
+    updates.full_name = upperName(body.fullName);
   }
   // Email and phone are mandatory, so they can be changed but not cleared.
   if (body.email !== undefined) {

@@ -131,6 +131,7 @@ async function migrate(env) {
   await migrateCr20261109(db);
   await migrateCr20261118(db);
   await migrateCr20261120(db);
+  await migrateCr20261121(db);
   await bootstrapSuperAdmin(env);
 }
 
@@ -200,6 +201,31 @@ async function migrateCr20261120(db) {
     db.prepare(
       "DELETE FROM migration_backups WHERE migration IN (SELECT substr(key, 11) FROM settings WHERE key LIKE 'migration:%')",
     ),
+  ]);
+}
+
+/**
+ * CR-PR 2026-11-21: feedback table (CR-2) and, once (marker), student and
+ * parent names converted to capitals (CR-1), including parent login names.
+ */
+async function migrateCr20261121(db) {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS feedback (
+      id TEXT PRIMARY KEY, reference TEXT NOT NULL UNIQUE,
+      type TEXT NOT NULL CHECK (type IN ('improvement','complaint')),
+      feedback_group TEXT NOT NULL CHECK (feedback_group IN ('parent','asatizah','public')),
+      description TEXT NOT NULL, user_id TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','resolved','kiv')),
+      remark TEXT, ip TEXT, created_at TEXT NOT NULL, updated_at TEXT, updated_by TEXT)`),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_feedback_status ON feedback(status, created_at)'),
+  ]);
+  const marker = 'migration:cr-2026-11-21-upper-names';
+  if (await db.prepare('SELECT 1 AS ok FROM settings WHERE key = ?').bind(marker).first()) return;
+  await db.batch([
+    db.prepare('UPDATE students SET full_name = upper(trim(full_name)) WHERE full_name != upper(trim(full_name))'),
+    db.prepare('UPDATE parents SET full_name = upper(trim(full_name)) WHERE full_name != upper(trim(full_name))'),
+    db.prepare('UPDATE users SET full_name = upper(trim(full_name)) WHERE parent_id IS NOT NULL AND full_name != upper(trim(full_name))'),
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, 'done')").bind(marker),
   ]);
 }
 

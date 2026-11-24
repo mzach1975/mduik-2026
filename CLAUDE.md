@@ -93,6 +93,11 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - CR-7: `migrateCr20261120` deletes `migration_backups` rows of every migration whose `migration:<name>` marker is set (runs every isolate).
 - CR-8: data reset: all tables emptied except `settings` (migration markers only) and `retention_config`; R2 objects deleted. `bootstrapSuperAdmin` (migrate.js) creates the first Super Admin from the `BOOTSTRAP_ADMIN` secret (JSON `{fullName,email,phone,ic,language,password}`) when there is no active Super Admin, with `must_change_password = 1`. Delete the secret afterwards.
 
+## Business rules: CR-PR 2026-11-21 (`document/CR-PR-21112026.md`; the `.txt` of the same date is ignored)
+- CR-1: student and parent `full_name` stored in capitals (`upperName` in util.js) on create, edit, registration, import and parent create/edit; also the parent login name. Email and asatizah names unchanged. `migrateCr20261121` uppercased existing rows once (marker `migration:cr-2026-11-21-upper-names`).
+- CR-2: feedback button next to the language toggle (public header and app topbar, `components/FeedbackButton.jsx`). `POST /public/feedback` (multipart): type `improvement|complaint`, group `parent|asatizah|public` (set from the role for a signed-in parent/asatizah, otherwise chosen), description 10–5000 chars, up to 3 files (image/PDF, 5 MB each, `documents.owner_type = feedback`). Anonymous allowed; anonymous submits need Cloudflare Turnstile (`TURNSTILE_SECRET` secret, `TURNSTILE_SITE_KEY` var, served by `GET /public/feedback/config`; verification is skipped when the secret is unset). Signed-in users skip the captcha. No emails.
+- Super Admin only: `/app/feedback` (`GET /feedback` with summary counts and filters, `GET/PATCH/DELETE /feedback/:id`). Status `active` (default) / `resolved` / `kiv` with a remark; update and delete audited with `school_id` NULL. Delete also removes the files from R2. Not per madrasah; no Excel export.
+
 ## Decisions (CR 2026-11-09)
 - Kept the `monthly_fee_cents` / `registration_fee_cents` column names.
 - Kept the peppered SHA-256 `ic_hash` (no HMAC switch yet).
@@ -109,6 +114,7 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - 2026-11-18: implemented CR-PR 2026-11-17 (CR-1..CR-4). 44 tests pass. Committed `a5fca17`.
 - 2026-11-19: implemented CR-PR 2026-11-18 (classes, registration date, class, placement; `migrateCr20261118`). 51 tests pass. Committed `a1d2e62`.
 - 2026-11-20: implemented CR-PR 2026-11-20 (PR-1, PR-2, CR-1..CR-8; `migrateCr20261120`, `bootstrapSuperAdmin`). 57 tests pass. Committed `5ffdc46`, deploy `44705563139` OK. CR-8 done on production: export saved locally to `backups/mduik-db-pre-cr8-2026-11-20.sql` (git-ignored), 1,041 rows and 4 R2 files deleted, Super Admin created via `BOOTSTRAP_ADMIN` (secret deleted afterwards), must change password at first login.
+- 2026-11-24: implemented CR-PR 2026-11-21 (CR-1 uppercase names, CR-2 feedback; `migrateCr20261121`). 62 tests pass. Not yet committed/deployed; Turnstile keys still to be set.
 
 ## Next steps
 1. Download the `d1-backup-4a872d8…` artifact from run `42566803089` and store it permanently (expires after 30 days).

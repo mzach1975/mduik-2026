@@ -3,7 +3,7 @@ import { id, nowIso } from './util.js';
 /** Write an immutable audit entry. */
 export async function audit(c, action, entity, entityId, options = {}) {
   const auth = c.get('auth');
-  const schoolId = options.schoolId ?? auth?.activeSchool ?? null;
+  const schoolId = 'schoolId' in options ? options.schoolId : auth?.activeSchool ?? null;
   const actor = options.actor || auth?.user;
   try {
     await c.env.DB.prepare(

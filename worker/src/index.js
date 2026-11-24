@@ -8,6 +8,7 @@ import financeRoutes from './routes/finance.js';
 import dashboardRoutes from './routes/dashboard.js';
 import reportRoutes from './routes/reports.js';
 import adminRoutes, { lapseOffers } from './routes/admin.js';
+import feedbackRoutes from './routes/feedback.js';
 import { runDaily } from './lib/finance.js';
 import { json } from './lib/util.js';
 import { ensureSchema } from './lib/migrate.js';
@@ -63,6 +64,7 @@ app.route('/api', admissionRoutes);
 app.route('/api', recordRoutes);
 app.route('/api', financeRoutes);
 app.route('/api/reports', reportRoutes);
+app.route('/api', feedbackRoutes);
 app.route('/api', adminRoutes);
 
 app.notFound((c) => {

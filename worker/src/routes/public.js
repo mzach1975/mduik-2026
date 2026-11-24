@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import { encryptIc, hashIc } from '../lib/auth.js';
+import { getCookie } from 'hono/cookie';
+import { encryptIc, hashIc, resolveAuth, SESSION_COOKIE } from '../lib/auth.js';
 import { id, nowIso, today, readJson, bad, json, yearOf, validIc } from '../lib/util.js';
 import { nextNumber } from '../lib/finance.js';
 import { notify, notifyRoles } from '../lib/notify.js';
@@ -279,6 +280,97 @@ pub.get('/announcements', async (c) => {
     .all();
   return json({ announcements: results });
 });
+
+/* ---------------- CR-PR 2026-11-21 CR-2: feedback (public and users) ---------------- */
+export const FEEDBACK_TYPES = ['improvement', 'complaint'];
+export const FEEDBACK_GROUPS = ['parent', 'asatizah', 'public'];
+const FEEDBACK_FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+const FEEDBACK_MAX_FILES = 3;
+const FEEDBACK_MAX_BYTES = 5 * 1024 * 1024;
+
+pub.get('/feedback/config', (c) => json({ siteKey: c.env.TURNSTILE_SITE_KEY || null }));
+
+/** Cloudflare Turnstile check. Skipped when no secret is configured (local dev and tests). */
+async function verifyTurnstile(env, token, ip) {
+  if (!env.TURNSTILE_SECRET) return true;
+  if (!token) return false;
+  const form = new FormData();
+  form.append('secret', env.TURNSTILE_SECRET);
+  form.append('response', String(token));
+  if (ip) form.append('remoteip', ip);
+  try {
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+    const data = await res.json();
+    return data.success === true;
+  } catch (err) {
+    console.error('turnstile verify failed', err);
+    return false;
+  }
+}
+
+pub.post('/feedback', async (c) => {
+  let form;
+  try {
+    form = await c.req.formData();
+  } catch {
+    return bad('Data borang tidak sah. / Invalid form data.');
+  }
+  const auth = await resolveAuth(c.env, getCookie(c, SESSION_COOKIE));
+  const ip = c.req.header('cf-connecting-ip') || '';
+  // Signed-in users skip the captcha; anonymous submissions need a Turnstile token.
+  if (!auth && !(await verifyTurnstile(c.env, form.get('turnstileToken'), ip))) {
+    return bad('Pengesahan captcha gagal. Sila cuba lagi. / Captcha check failed. Please try again.', 400, { code: 'captcha_failed' });
+  }
+  const type = String(form.get('type') || '');
+  if (!FEEDBACK_TYPES.includes(type)) return bad('Jenis maklum balas tidak sah. / Invalid feedback type.', 400, { code: 'type_invalid' });
+  // The group comes from the role of a signed-in parent or asatizah; others choose it.
+  const roles = auth ? auth.roles.map((r) => r.role) : [];
+  let group = roles.includes('parent') ? 'parent' : roles.includes('teacher') ? 'asatizah' : String(form.get('group') || '');
+  if (!FEEDBACK_GROUPS.includes(group)) return bad('Kumpulan maklum balas tidak sah. / Invalid feedback group.', 400, { code: 'group_invalid' });
+  const description = String(form.get('description') || '').trim();
+  if (description.length < 10) return bad('Keterangan sekurang-kurangnya 10 aksara. / Description must be at least 10 characters.', 400, { code: 'description_required' });
+  if (description.length > 5000) return bad('Keterangan melebihi 5000 aksara. / Description exceeds 5000 characters.', 400, { code: 'description_too_long' });
+  const files = form.getAll('files').filter((f) => f && typeof f !== 'string' && f.size > 0);
+  if (files.length > FEEDBACK_MAX_FILES) return bad('Maksimum 3 fail. / Maximum 3 files.', 400, { code: 'too_many_files' });
+  for (const f of files) {
+    if (!FEEDBACK_FILE_TYPES.includes(f.type)) return bad('Hanya imej atau PDF dibenarkan. / Only images or PDF are allowed.', 400, { code: 'file_type' });
+    if (f.size > FEEDBACK_MAX_BYTES) return bad('Saiz fail melebihi 5MB. / File exceeds 5MB.', 400, { code: 'file_size' });
+  }
+  const feedbackId = id('fbk');
+  const now = nowIso();
+  const reference = `FB-${now.slice(2, 10).replace(/-/g, '')}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+  await c.env.DB.prepare(
+    `INSERT INTO feedback (id, reference, type, feedback_group, description, user_id, status, ip, created_at)
+     VALUES (?,?,?,?,?,?,'active',?,?)`,
+  )
+    .bind(feedbackId, reference, type, group, description, auth?.user.id || null, ip, now)
+    .run();
+  for (const f of files) await storeFile(c.env, f, 'feedback', feedbackId);
+  return json({ id: feedbackId, reference }, 201);
+});
+
+/** Save an upload to R2 (or inline base64 without a bucket) and record it in documents. */
+export async function storeFile(env, file, ownerType, ownerId) {
+  const docId = id('doc');
+  const buffer = await file.arrayBuffer();
+  let r2Key = null;
+  let dataB64 = null;
+  if (env.BUCKET) {
+    r2Key = `uploads/${new Date().toISOString().slice(0, 7)}/${docId}-${String(file.name).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    await env.BUCKET.put(r2Key, buffer, { httpMetadata: { contentType: file.type } });
+  } else {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    dataB64 = btoa(binary);
+  }
+  await env.DB.prepare(
+    'INSERT INTO documents (id, school_id, owner_type, owner_id, filename, content_type, size, r2_key, data_b64, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+  )
+    .bind(docId, null, ownerType, ownerId, String(file.name).slice(0, 200), file.type, file.size, r2Key, dataB64, nowIso())
+    .run();
+  return docId;
+}
 
 pub.get('/health', async (c) => {
   const row = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM schools').first();

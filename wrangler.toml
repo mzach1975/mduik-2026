@@ -33,6 +33,7 @@ crons = ["0 18 * * *"]
 APP_NAME = "MDUIK"
 APP_URL = "https://mduik.org"
 DEFAULT_LANGUAGE = "bm"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGQQ3ZbPiCPABWp7"
 
 [[routes]]
 pattern = "mduik.org"

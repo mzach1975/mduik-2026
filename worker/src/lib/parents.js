@@ -1,4 +1,4 @@
-import { id, nowIso, normalizeIc, validIc } from './util.js';
+import { id, nowIso, normalizeIc, validIc, upperName } from './util.js';
 import { encryptIc, hashIc } from './auth.js';
 import {
   normalizePhone,
@@ -84,7 +84,7 @@ export async function planParent(env, input, { schoolId } = {}) {
   if (await loginEmailTaken(env, String(input.email).trim(), icHash)) return { error: 'login_email_taken', status: 409 };
   return {
     create: {
-      name: String(input.name).trim().slice(0, 160),
+      name: upperName(input.name),
       email: String(input.email).trim().slice(0, 160),
       phone: String(input.phone).trim().slice(0, 40),
       address: String(input.address || '').slice(0, 500),

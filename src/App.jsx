@@ -40,6 +40,7 @@ import Schools from './pages/Schools';
 import Users from './pages/Users';
 import Announcements from './pages/Announcements';
 import EmailTemplates from './pages/EmailTemplates';
+import Feedback from './pages/Feedback';
 import Notifications from './pages/Notifications';
 import Settings from './pages/Settings';
 import NotFound from './pages/NotFound';
@@ -137,6 +138,7 @@ export default function App() {
         <Route path="schools" element={<RequireRole roles={SUPER}><Schools /></RequireRole>} />
         <Route path="announcements" element={<RequireRole roles={SUPER}><Announcements /></RequireRole>} />
         <Route path="email-templates" element={<RequireRole roles={SUPER}><EmailTemplates /></RequireRole>} />
+        <Route path="feedback" element={<RequireRole roles={SUPER}><Feedback /></RequireRole>} />
         <Route path="notifications" element={<Notifications />} />
         <Route path="settings" element={<Settings />} />
 

@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { useAuth } from '../auth';
 import Icon from './Icon';
 import { Brand } from './ui';
+import FeedbackButton from './FeedbackButton';
 
 export default function PublicLayout() {
   const { t, lang, setLang } = useI18n();
@@ -33,6 +34,7 @@ export default function PublicLayout() {
             ))}
           </nav>
           <div className="pubhead__actions">
+            <FeedbackButton dark />
             <button type="button" className="langtoggle langtoggle--dark" onClick={() => setLang(lang === 'bm' ? 'en' : 'bm')} title={t('common.language')}>
               <Icon name="globe" size={15} />
               <span className={lang === 'bm' ? 'is-on' : ''}>BM</span>

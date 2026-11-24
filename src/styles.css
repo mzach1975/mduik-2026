@@ -2168,3 +2168,16 @@ ul, ol { margin: 0; padding: 0; }
 .tplpreview { border: 1px solid var(--line); border-radius: 10px; background: var(--bg-warm); padding: 12px 14px; }
 .tplpreview__subject { font-weight: 700; margin-bottom: 8px; color: var(--ink); }
 .tplpreview__body { white-space: pre-wrap; color: var(--ink-2); font-size: 14px; }
+
+/* CR-PR 2026-11-21 CR-2: feedback button (next to the language toggle) */
+.feedbackbtn { cursor: pointer; }
+.pubhead__actions .langtoggle.feedbackbtn { display: inline-flex; }
+.langtoggle.feedbackbtn .icon { display: inline-block; }
+@media (max-width: 760px) {
+  .feedbackbtn__label { display: none; }
+}
+.filelist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-column: 1 / -1; }
+.filelist li { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+.filelist li button { margin-left: auto; }
+.feedback__spacer { flex: 1; }
+.feedback__section { margin: 16px 0 6px; }

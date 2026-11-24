@@ -24,14 +24,14 @@ test('PR-1: Super Admin reports cover all madrasahs, or the one picked', async (
   assert.equal((await t.call('adminB', 'POST', '/students', { ...base, fullName: 'Abu', ic: '150101-14-9999', classId: 'cls_b' })).status, 201);
   const all = await t.call('super', 'GET', '/reports/student-records');
   assert.equal(all.status, 200);
-  assert.deepEqual(all.data.rows.map((r) => r.full_name).sort(), ['Abu', 'Ali']);
+  assert.deepEqual(all.data.rows.map((r) => r.full_name).sort(), ['ABU', 'ALI']);
   assert.equal(all.data.columns[0].key, 'school_name');
   assert.deepEqual(all.data.rows.map((r) => r.school_name).sort(), ['Sekolah A', 'Sekolah B']);
   const one = await t.call('super', 'GET', '/reports/student-records?school=sch_b');
-  assert.deepEqual(one.data.rows.map((r) => r.full_name), ['Abu']);
+  assert.deepEqual(one.data.rows.map((r) => r.full_name), ['ABU']);
   // School Admin stays on their own madrasah even if they pass ?school=.
   const own = await t.call('adminA', 'GET', '/reports/student-records?school=sch_b');
-  assert.deepEqual(own.data.rows.map((r) => r.full_name), ['Ali']);
+  assert.deepEqual(own.data.rows.map((r) => r.full_name), ['ALI']);
   assert.notEqual(own.data.columns[0].key, 'school_name');
 });
 
@@ -45,7 +45,7 @@ test('PR-2: Excel export is a real .xlsx workbook', async () => {
   assert.deepEqual([...res.bytes.slice(0, 4)], [0x50, 0x4b, 0x03, 0x04]); // zip
   const text = new TextDecoder().decode(res.bytes);
   assert.ok(text.includes('[Content_Types].xml') && text.includes('xl/worksheets/sheet1.xml'));
-  assert.ok(text.includes('Ali &lt;&amp;&gt; &quot;Bin&quot;'));
+  assert.ok(text.includes('ALI &lt;&amp;&gt; &quot;BIN&quot;'));
   // Sheet names may not contain "/" (the old titles did).
   assert.ok(!/<sheet name="[^"]*\//.test(text));
 });
@@ -74,8 +74,8 @@ test('CR-1/CR-2: Super Admin lists, edits, switches off and restores email templ
   t.sql("INSERT INTO parent_students (id, parent_id, student_id, relationship, school_id) VALUES ('ps1','par1',?,'mother','sch_a')", s.data.id);
   await t.call('adminA', 'POST', `/students/${s.data.id}/tracking`, { enabled: false });
   let n = t.one("SELECT subject, body, email_status FROM notifications WHERE type = 'tracking_off' ORDER BY created_at DESC LIMIT 1");
-  assert.ok(n.body.startsWith('Dimatikan untuk Ali.'));
-  assert.ok(n.body.includes('Monthly fee tracking for Ali is switched off'));
+  assert.ok(n.body.startsWith('Dimatikan untuk ALI.'));
+  assert.ok(n.body.includes('Monthly fee tracking for ALI is switched off'));
   assert.equal(n.subject, 'Pemantauan yuran bulanan dimatikan / Monthly fee tracking switched off');
 
   // Switched off: the portal notification is kept, the email is not sent.

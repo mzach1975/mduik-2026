@@ -161,6 +161,7 @@ IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`
 - `import_batches (type, status dry_run|confirmed, rows, report_json)`. `report_json` holds encrypted ICs and is never returned to clients.
 - `retention_config` and `retention_records` (flagged, then approved or dismissed; nothing is deleted automatically).
 - `documents (owner_type, owner_id, r2_key or data_b64)`, `backups`, `settings (key, value)` (also holds migration markers), `migration_backups` (emptied once a migration finishes).
+- `feedback (reference FB-YYMMDD-XXXXXX, type, feedback_group, description, user_id, status active|resolved|kiv, remark, ip, updated_by)`: CR-PR 2026-11-21 system feedback; attachments are `documents` rows with `owner_type = 'feedback'`. Super Admin only.
 - `email_templates (key, subject_bm, subject_en, body_bm, body_en, enabled, updated_at, updated_by)`: overrides of the code defaults in `templates.js`; NULL text = default.
 
 ## 5. Identity, IC and login rules
@@ -325,6 +326,10 @@ The marking page has a sticky score bar with a gold submit button (the old green
 - **Edit** (`PATCH /students/:id`): `classId`, `placement`, `registrationDate`; once sent they cannot be empty. A class change is audited with `class_id` and `class_name` before/after. Students created before the CR have no class until edited.
 - Students list filters `classId` and `placement`; reports `registration-list` and `student-records` include the three fields; the portal shows class and placement.
 
+### 6.8b Names and feedback (CR-PR 2026-11-21)
+- Student and parent names are stored in capitals (`upperName`); asatizah and staff names are unchanged.
+- Feedback: anyone can send it from the button next to the language toggle (`POST /public/feedback`, multipart, max 3 image/PDF files of 5 MB). Anonymous senders pass Cloudflare Turnstile (skipped when `TURNSTILE_SECRET` is unset); a signed-in parent/asatizah gets the group from their role. Super Admin reviews it at `/app/feedback`: counts by status/type/group, filters, detail with files (`/documents/:id`), status + remark, delete (R2 files removed). Updates and deletes are audited; no emails.
+
 ### 6.9 Parent portal
 - `GET /portal/children`: one card per linked child, showing the school name, balance, credit, next payment and open invoices.
   - **The total is the sum of the per-school balances.**
@@ -362,13 +367,14 @@ The marking page has a sticky score bar with a gold submit button (the old green
   4. Backed up, then dropped, the `fee_plans` table.
   5. Re-masked `ic_masked` in 5 tables.
 - Backups sit in `migration_backups` (`json_object` rows) only while a migration runs; `migrateCr20261120` deletes the rows of every migration whose marker is set (CR-PR 2026-11-20 CR-7).
+- **`migrateCr20261121`**: creates `feedback`; once (marker `migration:cr-2026-11-21-upper-names`) uppercases `students.full_name`, `parents.full_name` and parent logins (`users.full_name`).
 - **`migrateCr20261120`**: creates `email_templates`, sets `retention_config.audit_log` to 3 months, clears finished migrations' backups. **`bootstrapSuperAdmin`** creates the first Super Admin from `BOOTSTRAP_ADMIN` when none is active (must change password).
 
 ## 8. Tests
 - `node --test "tests/**/*.test.mjs"` runs the real Worker against an in-memory `node:sqlite` D1 shim (`tests/helpers.mjs`).
 - Helpers: `api`, `raw`, `asUser`. `asUser` clears `must_change_password`.
 - `tests/fixtures/schema-v1.sql` is the pre-migration schema, used for migration tests.
-- Coverage: the parent spec (`parents.test.mjs`), CR 2026-11-09 (`cr-2026-11-09.test.mjs`), CR-PR 2026-11-11, CR-PR 2026-11-14, CR-PR 2026-11-17, CR-PR 2026-11-18 and CR-PR 2026-11-20 (`cr-pr-2026-11-*.test.mjs`): 57 tests. `setup()` seeds an active class `cls_a`/`cls_b` ("Tahun 1") per school.
+- Coverage: the parent spec (`parents.test.mjs`), CR 2026-11-09 (`cr-2026-11-09.test.mjs`), CR-PR 2026-11-11, CR-PR 2026-11-14, CR-PR 2026-11-17, CR-PR 2026-11-18, CR-PR 2026-11-20 and CR-PR 2026-11-21 (`cr-pr-2026-11-*.test.mjs`): 62 tests. `setup()` seeds an active class `cls_a`/`cls_b` ("Tahun 1") per school.
 
 ## 9. Known gaps and open questions
 - Parents and teachers created before IC became mandatory have no `ic_hash`, so IC search can't find them. Passport ICs hashed before the normaliser change were digits only and won't match.

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { authMiddleware, requireRoles, encryptIc, hashIc } from '../lib/auth.js';
-import { id, nowIso, today, readJson, bad, json, yearOf, daysBetween, pageParams, pagingMeta, stripIc, normalizeIc, validIc } from '../lib/util.js';
+import { id, nowIso, today, readJson, bad, json, yearOf, daysBetween, pageParams, pagingMeta, stripIc, normalizeIc, validIc, upperName } from '../lib/util.js';
 import { audit } from '../lib/audit.js';
 import { notify, notifyRoles, notifyParentsOfStudent } from '../lib/notify.js';
 import { rm } from '../lib/templates.js';
@@ -503,7 +503,7 @@ admissions.post('/applications/:id/register', requireRoles('school_admin'), asyn
       .bind(
         studentId,
         auth.activeSchool,
-        body.fullName || app.student_name,
+        upperName(body.fullName || app.student_name),
         studentIc.hash,
         studentIc.enc,
         studentIc.masked,

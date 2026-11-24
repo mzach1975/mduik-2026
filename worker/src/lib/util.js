@@ -79,6 +79,11 @@ export function normalizeIc(value) {
   return String(value ?? '').toUpperCase().replace(/[\s-]+/g, '');
 }
 
+/** CR-PR 2026-11-21 CR-1: student and parent names are stored in capitals (trimmed, max 160). */
+export function upperName(value) {
+  return String(value ?? "").trim().toUpperCase().slice(0, 160);
+}
+
 /** True when the normalised value looks like an identity number (5–20 letters/digits). */
 export function validIc(value) {
   return /^[A-Z0-9]{5,20}$/.test(normalizeIc(value));

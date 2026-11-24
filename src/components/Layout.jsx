@@ -7,6 +7,7 @@ import { useApi } from '../hooks';
 import Icon from './Icon';
 import { GeoPattern } from './Brand';
 import { Avatar, Brand, RoleBadge } from './ui';
+import FeedbackButton from './FeedbackButton';
 
 const ROLE_LABEL = {
   super_admin: 'users.superAdmin',
@@ -95,6 +96,7 @@ function navSections(role, isSuper, hasSchool) {
         { to: '/app/schools', label: 'nav.schools', icon: 'school' },
         { to: '/app/announcements', label: 'nav.announcements', icon: 'megaphone' },
         { to: '/app/email-templates', label: 'nav.emailTemplates', icon: 'mail' },
+        { to: '/app/feedback', label: 'nav.feedback', icon: 'message' },
       );
     }
     items.push(
@@ -262,6 +264,7 @@ export default function Layout() {
           </div>
 
           <div className="topbar__right">
+            <FeedbackButton />
             <button type="button" className="langtoggle" onClick={toggleLanguage} title={t('common.language')}>
               <Icon name="globe" size={16} />
               <span className={lang === 'bm' ? 'is-on' : ''}>BM</span>

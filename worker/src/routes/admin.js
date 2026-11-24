@@ -17,6 +17,7 @@ import {
   monthOf,
   normalizeIc,
   validIc,
+  upperName,
 } from '../lib/util.js';
 import { audit } from '../lib/audit.js';
 import { planParent, commitParent, linkParentToStudent, ensureParentLogin } from '../lib/parents.js';
@@ -632,7 +633,7 @@ admin.post('/imports/:id/confirm', requireRoles('school_admin'), async (c) => {
           .bind(
             studentId,
             auth.activeSchool,
-            r.full_name,
+            upperName(r.full_name),
             ic.hash,
             ic.enc,
             ic.masked,

@@ -536,3 +536,19 @@ CREATE TABLE IF NOT EXISTS email_templates (
   updated_at TEXT,
   updated_by TEXT
 );
+
+-- CR-PR 2026-11-21 CR-2: system feedback (improvement / complaint) from the public and users; Super Admin only.
+CREATE TABLE IF NOT EXISTS feedback (
+  id TEXT PRIMARY KEY,
+  reference TEXT NOT NULL UNIQUE,
+  type TEXT NOT NULL CHECK (type IN ('improvement','complaint')),
+  feedback_group TEXT NOT NULL CHECK (feedback_group IN ('parent','asatizah','public')),
+  description TEXT NOT NULL,
+  user_id TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','resolved','kiv')),
+  remark TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT,
+  updated_by TEXT
+);
