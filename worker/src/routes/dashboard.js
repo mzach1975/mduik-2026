@@ -18,7 +18,7 @@ dashboard.get('/dashboard', async (c) => {
       `SELECT s.id, s.name, s.category, s.state, s.status,
         (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id AND st.status = 'active') AS students,
         (SELECT COUNT(*) FROM teacher_schools tm WHERE tm.school_id = s.id AND tm.status = 'active') AS teachers,
-        (SELECT COUNT(*) FROM applications a WHERE a.school_id = s.id) AS applications,
+        (SELECT COUNT(*) FROM applications a WHERE a.school_id = s.id) AS applications
        FROM schools s ORDER BY s.name`,
     ).all();
     const totals = schools.reduce(

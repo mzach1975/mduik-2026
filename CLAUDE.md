@@ -116,7 +116,7 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - 2026-11-18: implemented CR-PR 2026-11-17 (CR-1..CR-4). 44 tests pass. Committed `a5fca17`.
 - 2026-11-19: implemented CR-PR 2026-11-18 (classes, registration date, class, placement; `migrateCr20261118`). 51 tests pass. Committed `a1d2e62`.
 - 2026-11-20: implemented CR-PR 2026-11-20 (PR-1, PR-2, CR-1..CR-8; `migrateCr20261120`, `bootstrapSuperAdmin`). 57 tests pass. Committed `5ffdc46`, deploy `44705563139` OK. CR-8 done on production: export saved locally to `backups/mduik-db-pre-cr8-2026-11-20.sql` (git-ignored), 1,041 rows and 4 R2 files deleted, Super Admin created via `BOOTSTRAP_ADMIN` (secret deleted afterwards), must change password at first login.
-- 2026-12-25: removed school fees and the Bursar role (backend, `migrateRemoveFinance`, UI, locales, tests). 58 tests pass. Not yet committed/deployed.
+- 2026-12-25: removed school fees and the Bursar role (backend, `migrateRemoveFinance`, UI, locales, tests). Committed `4902a0d`, deploy `51792363672` OK; follow-up fix for the Super Admin dashboard SQL (trailing comma). 59 tests pass.
 - 2026-11-24: implemented CR-PR 2026-11-21 (CR-1 uppercase names, CR-2 feedback; `migrateCr20261121`). 62 tests pass. Committed `4466c91`, deploy `45347443498` OK. Turnstile site key in wrangler.toml, `TURNSTILE_SECRET` set.
 
 ## Next steps

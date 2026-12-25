@@ -319,7 +319,7 @@ The marking page has a sticky score bar with a gold submit button (the old green
 - `node --test "tests/**/*.test.mjs"` runs the real Worker against an in-memory `node:sqlite` D1 shim (`tests/helpers.mjs`).
 - Helpers: `api`, `raw`, `asUser`. `asUser` clears `must_change_password`.
 - `tests/fixtures/schema-v1.sql` is the pre-migration schema, used for migration tests.
-- Coverage: the parent spec (`parents.test.mjs`), CR 2026-11-09 (`cr-2026-11-09.test.mjs`), CR-PR 2026-11-11, CR-PR 2026-11-14, CR-PR 2026-11-17, CR-PR 2026-11-18, CR-PR 2026-11-20 and CR-PR 2026-11-21 (`cr-pr-2026-11-*.test.mjs`), including the 2026-12-25 finance removal: 58 tests. `setup()` seeds an active class `cls_a`/`cls_b` ("Tahun 1") per school.
+- Coverage: the parent spec (`parents.test.mjs`), CR 2026-11-09 (`cr-2026-11-09.test.mjs`), CR-PR 2026-11-11, CR-PR 2026-11-14, CR-PR 2026-11-17, CR-PR 2026-11-18, CR-PR 2026-11-20 and CR-PR 2026-11-21 (`cr-pr-2026-11-*.test.mjs`), including the 2026-12-25 finance removal (`finance-removed.test.mjs`): 59 tests. `setup()` seeds an active class `cls_a`/`cls_b` ("Tahun 1") per school.
 
 ## 9. Known gaps and open questions
 - Parents and teachers created before IC became mandatory have no `ic_hash`, so IC search can't find them. Passport ICs hashed before the normaliser change were digits only and won't match.
