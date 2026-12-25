@@ -66,7 +66,7 @@ export async function setup() {
     ['sch_b', 'Sekolah B'],
   ]) {
     sql(
-      "INSERT INTO schools (id, name, category, monthly_fee_cents, registration_fee_cents, status, created_at) VALUES (?,?,'tahfiz',10000,20000,'active',?)",
+      "INSERT INTO schools (id, name, category, status, created_at) VALUES (?,?,'tahfiz','active',?)",
       sid,
       name,
       NOW,

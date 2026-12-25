@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { encryptIc, hashIc, resolveAuth, SESSION_COOKIE } from '../lib/auth.js';
 import { id, nowIso, today, readJson, bad, json, yearOf, validIc } from '../lib/util.js';
-import { nextNumber } from '../lib/finance.js';
+import { nextNumber } from '../lib/maintenance.js';
 import { notify, notifyRoles } from '../lib/notify.js';
 import { auditSystem } from '../lib/audit.js';
 
@@ -10,8 +10,7 @@ const pub = new Hono();
 
 pub.get('/schools', async (c) => {
   const { results } = await c.env.DB.prepare(
-    `SELECT id, name, short_name, category, state, logo_url, monthly_fee_cents, registration_fee_cents,
-      payment_instructions_bm, payment_instructions_en, bank_name, bank_account
+    `SELECT id, name, short_name, category, state, logo_url
      FROM schools WHERE status = 'active' ORDER BY name`,
   ).all();
   return json({ schools: results });
@@ -19,8 +18,7 @@ pub.get('/schools', async (c) => {
 
 pub.get('/schools/:id', async (c) => {
   const school = await c.env.DB.prepare(
-    `SELECT id, name, short_name, category, state, address, phone, email, logo_url, monthly_fee_cents,
-      registration_fee_cents, payment_instructions_bm, payment_instructions_en, bank_name, bank_account
+    `SELECT id, name, short_name, category, state, address, phone, email, logo_url
      FROM schools WHERE id = ? AND status = 'active'`,
   )
     .bind(c.req.param('id'))

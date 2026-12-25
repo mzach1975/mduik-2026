@@ -1,8 +1,7 @@
 import { Hono } from 'hono';
 import { authMiddleware } from '../lib/auth.js';
-import { json, bad, today, toCsv, downloadHeaders, monthOf } from '../lib/util.js';
+import { json, bad, today, toCsv, downloadHeaders } from '../lib/util.js';
 import { toXlsx, XLSX_TYPE } from '../lib/xlsx.js';
-import { agingReport, ADJUSTED_RATE_SQL, monthlyRate } from '../lib/finance.js';
 import { buildReportPdf } from '../lib/pdf.js';
 
 const PLACEMENT_LABEL = { boarding: 'Boarding / Asrama', day: 'Day / Harian', temp_boarding: 'Temporary Boarding / Asrama Sementara' };
@@ -10,20 +9,14 @@ const PLACEMENT_LABEL = { boarding: 'Boarding / Asrama', day: 'Day / Harian', te
 const reports = new Hono();
 reports.use('*', authMiddleware);
 
-const money = (c) => Number(c || 0) / 100;
 const REPORT_ROLES = {
   'admissions-funnel': ['school_admin'],
   'interview-results': ['school_admin'],
   'registration-list': ['school_admin'],
-  'student-records': ['school_admin', 'bursar'],
+  'student-records': ['school_admin'],
   'teacher-records': ['school_admin'],
-  'fee-collection': ['school_admin', 'bursar'],
-  'arrears-aging': ['school_admin', 'bursar'],
-  'receipt-register': ['school_admin', 'bursar'],
-  'refund-log': ['school_admin', 'bursar'],
   'teacher-assignments': ['school_admin'],
   'audit-log': ['school_admin'],
-  'write-off-report': ['school_admin', 'bursar'],
   'state-consolidated': ['super_admin'],
 };
 
@@ -95,7 +88,7 @@ reports.get('/:id', async (c) => {
       summary: [{ label: 'Interviews', value: results.length }],
     };
   } else if (reportId === 'registration-list') {
-    const sql = `SELECT s.id, s.school_id, s.full_name, s.status, s.ic_masked, s.monthly_tracking, s.created_at, s.registration_date, s.placement,
+    const sql = `SELECT s.id, s.school_id, s.full_name, s.status, s.ic_masked, s.created_at, s.registration_date, s.placement,
         (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name,
         (SELECT p.full_name FROM parents p JOIN parent_students ps ON ps.parent_id = p.id WHERE ps.student_id = s.id LIMIT 1) AS parent_name,
         (SELECT p.phone FROM parents p JOIN parent_students ps ON ps.parent_id = p.id WHERE ps.student_id = s.id LIMIT 1) AS parent_phone
@@ -112,7 +105,6 @@ reports.get('/:id', async (c) => {
         { key: 'placement', label: 'Placement', value: (r) => PLACEMENT_LABEL[r.placement] || '' },
         { key: 'parent_name', label: 'Parent' },
         { key: 'parent_phone', label: 'Phone' },
-        { key: 'monthly_tracking', label: 'Tracking', value: (r) => (r.monthly_tracking ? 'On' : 'Off') },
         { key: 'status', label: 'Status' },
       ],
       rows: results,
@@ -120,9 +112,7 @@ reports.get('/:id', async (c) => {
     };
   } else if (reportId === 'student-records') {
     const sql = `SELECT s.school_id, s.full_name, s.ic_masked, s.dob, s.gender, s.status, s.registration_date, s.placement,
-        (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name,
-        ${ADJUSTED_RATE_SQL} AS adjusted_rate, (SELECT sc.monthly_fee_cents FROM schools sc WHERE sc.id = s.school_id) AS school_fee, s.monthly_tracking, s.tracking_start,
-        (SELECT COALESCE(SUM(i.amount_cents - i.paid_cents - i.credited_cents - i.waived_cents),0) FROM invoices i WHERE i.student_id = s.id AND i.status IN ('unpaid','partial')) AS outstanding
+        (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name
       FROM students s WHERE s.school_id IS COALESCE(?, s.school_id) ORDER BY s.full_name`;
     const { results } = await db.prepare(sql).bind(schoolId).all();
     def = {
@@ -134,9 +124,6 @@ reports.get('/:id', async (c) => {
         { key: 'registration_date', label: 'Registration date' },
         { key: 'class_name', label: 'Class' },
         { key: 'placement', label: 'Placement', value: (r) => PLACEMENT_LABEL[r.placement] || '' },
-        { key: 'monthly_fee', label: 'Monthly fee (RM)', value: (r) => money(monthlyRate(r.adjusted_rate, { monthly_fee_cents: r.school_fee })) },
-        { key: 'monthly_tracking', label: 'Tracking', value: (r) => (r.monthly_tracking ? 'On' : 'Off') },
-        { key: 'outstanding', label: 'Outstanding (RM)', value: (r) => money(r.outstanding) },
         { key: 'status', label: 'Status' },
       ],
       rows: results,
@@ -182,120 +169,6 @@ reports.get('/:id', async (c) => {
       ],
       rows: results,
     };
-  } else if (reportId === 'fee-collection') {
-    const { results } = await db.prepare(
-      `SELECT p.school_id, p.paid_at AS date, COALESCE(r.number, '-') AS receipt, s.full_name AS student_name, p.method, p.bank_ref,
-        p.amount_cents, p.is_recovery, u.full_name AS recorded_by_name
-       FROM payments p JOIN students s ON s.id = p.student_id LEFT JOIN receipts r ON r.id = p.receipt_id
-       LEFT JOIN users u ON u.id = p.recorded_by
-       WHERE p.school_id IS COALESCE(?, p.school_id) AND p.paid_at BETWEEN ? AND ? AND (r.id IS NULL OR r.status != 'cancelled') ORDER BY p.paid_at`,
-    )
-      .bind(schoolId, from, to)
-      .all();
-    const total = results.reduce((s, r) => s + r.amount_cents, 0);
-    def = {
-      title: 'Fee collection / Kutipan yuran',
-      columns: [
-        { key: 'date', label: 'Date' },
-        { key: 'receipt', label: 'Receipt' },
-        { key: 'student_name', label: 'Student' },
-        { key: 'method', label: 'Method' },
-        { key: 'bank_ref', label: 'Bank ref' },
-        { key: 'amount_cents', label: 'Amount (RM)', value: (r) => money(r.amount_cents) },
-        { key: 'is_recovery', label: 'Recovery', value: (r) => (r.is_recovery ? 'Yes' : '') },
-        { key: 'recorded_by_name', label: 'Recorded by' },
-      ],
-      rows: results,
-      summary: [{ label: 'Total collected', value: `RM ${money(total).toFixed(2)}` }],
-    };
-  } else if (reportId === 'arrears-aging') {
-    const { rows, buckets } = await agingReport(c.env, schoolId, to);
-    def = {
-      title: 'Arrears aging / Penuaan tunggakan',
-      columns: [
-        { key: 'student_name', label: 'Student' },
-        { key: 'number', label: 'Invoice' },
-        { key: 'type', label: 'Type' },
-        { key: 'due_date', label: 'Original due' },
-        { key: 'days_overdue', label: 'Days' },
-        { key: 'outstanding', label: 'Outstanding (RM)', value: (r) => money(r.outstanding) },
-        { key: 'bucket', label: 'Bucket' },
-      ],
-      rows,
-      summary: [
-        { label: 'Current', value: `RM ${money(buckets.current).toFixed(2)}` },
-        { label: '1–30', value: `RM ${money(buckets.d1_30).toFixed(2)}` },
-        { label: '31–60', value: `RM ${money(buckets.d31_60).toFixed(2)}` },
-        { label: '61–90', value: `RM ${money(buckets.d61_90).toFixed(2)}` },
-        { label: '> 90', value: `RM ${money(buckets.over90).toFixed(2)}` },
-      ],
-    };
-  } else if (reportId === 'receipt-register') {
-    const { results } = await db.prepare(
-      `SELECT r.school_id, r.number, r.issued_at, r.amount_cents, r.status, r.cancel_reason, s.full_name AS student_name, p.method
-       FROM receipts r JOIN payments p ON p.id = r.payment_id JOIN students s ON s.id = p.student_id
-       WHERE r.school_id IS COALESCE(?, r.school_id) AND r.issued_at BETWEEN ? AND ? ORDER BY r.number`,
-    )
-      .bind(schoolId, from, `${to}T23:59:59`)
-      .all();
-    def = {
-      title: 'Receipt register / Daftar resit',
-      columns: [
-        { key: 'number', label: 'Receipt' },
-        { key: 'issued_at', label: 'Issued' },
-        { key: 'student_name', label: 'Student' },
-        { key: 'method', label: 'Method' },
-        { key: 'amount_cents', label: 'Amount (RM)', value: (r) => money(r.amount_cents) },
-        { key: 'status', label: 'Status' },
-        { key: 'cancel_reason', label: 'Cancel reason' },
-      ],
-      rows: results,
-      summary: [{ label: 'Receipts', value: results.length }],
-    };
-  } else if (reportId === 'refund-log') {
-    const { results } = await db.prepare(
-      `SELECT rf.school_id, rf.created_at, s.full_name AS student_name, rf.amount_cents, rf.reason, rf.status,
-        u1.full_name AS requester_name, u2.full_name AS approver_name, rf.approved_at
-       FROM refunds rf JOIN students s ON s.id = rf.student_id
-       LEFT JOIN users u1 ON u1.id = rf.requested_by LEFT JOIN users u2 ON u2.id = rf.approved_by
-       WHERE rf.school_id IS COALESCE(?, rf.school_id) ORDER BY rf.created_at DESC`,
-    )
-      .bind(schoolId)
-      .all();
-    def = {
-      title: 'Refund log / Log bayaran balik',
-      columns: [
-        { key: 'created_at', label: 'Requested' },
-        { key: 'student_name', label: 'Student' },
-        { key: 'amount_cents', label: 'Amount (RM)', value: (r) => money(r.amount_cents) },
-        { key: 'reason', label: 'Reason' },
-        { key: 'requester_name', label: 'Requested by' },
-        { key: 'approver_name', label: 'Approved by' },
-        { key: 'status', label: 'Status' },
-      ],
-      rows: results,
-    };
-  } else if (reportId === 'write-off-report') {
-    const { results } = await db.prepare(
-      `SELECT w.school_id, w.created_at, s.full_name AS student_name, w.amount_cents, w.recovered_cents, w.reason,
-        u.full_name AS approver_name
-       FROM write_offs w JOIN students s ON s.id = w.student_id LEFT JOIN users u ON u.id = w.approved_by
-       WHERE w.school_id IS COALESCE(?, w.school_id) ORDER BY w.created_at DESC`,
-    )
-      .bind(schoolId)
-      .all();
-    def = {
-      title: 'Write-off report / Laporan hapus kira',
-      columns: [
-        { key: 'created_at', label: 'Date' },
-        { key: 'student_name', label: 'Student' },
-        { key: 'amount_cents', label: 'Written off (RM)', value: (r) => money(r.amount_cents) },
-        { key: 'recovered_cents', label: 'Recovered (RM)', value: (r) => money(r.recovered_cents) },
-        { key: 'reason', label: 'Reason' },
-        { key: 'approver_name', label: 'Approved by' },
-      ],
-      rows: results,
-    };
   } else if (reportId === 'audit-log') {
     const { results } = await db.prepare(
       `SELECT school_id, created_at, actor_name, actor_role, action, entity, entity_id, before_json, after_json
@@ -321,24 +194,16 @@ reports.get('/:id', async (c) => {
     const { results } = await db.prepare(
       `SELECT s.state, s.name AS school_name, s.category,
         (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id AND st.status = 'active') AS students,
-        (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id AND st.monthly_tracking = 1) AS tracking_on,
-        (SELECT COUNT(*) FROM teacher_schools tm WHERE tm.school_id = s.id AND tm.status = 'active') AS teachers,
-        (SELECT COALESCE(SUM(p.amount_cents),0) FROM payments p WHERE p.school_id = s.id AND substr(p.paid_at,1,7) = ? AND (p.receipt_id IS NULL OR p.receipt_id NOT IN (SELECT id FROM receipts WHERE status = 'cancelled'))) AS collected_month,
-        (SELECT COALESCE(SUM(i.amount_cents - i.paid_cents - i.credited_cents - i.waived_cents),0) FROM invoices i WHERE i.school_id = s.id AND i.status IN ('unpaid','partial')) AS outstanding
+        (SELECT COUNT(*) FROM teacher_schools tm WHERE tm.school_id = s.id AND tm.status = 'active') AS teachers
        FROM schools s ORDER BY s.state, s.name`,
-    )
-      .bind(monthOf(today()))
-      .all();
+    ).all();
     def = {
       title: 'State-level consolidated report / Laporan negeri',
       columns: [
         { key: 'state', label: 'State' },
         { key: 'school_name', label: 'School' },
         { key: 'students', label: 'Students' },
-        { key: 'tracking_on', label: 'Tracking on' },
         { key: 'teachers', label: 'Teachers' },
-        { key: 'collected_month', label: 'Collected (RM)', value: (r) => money(r.collected_month) },
-        { key: 'outstanding', label: 'Outstanding (RM)', value: (r) => money(r.outstanding) },
       ],
       rows: results,
     };
@@ -353,13 +218,11 @@ reports.get('/:id', async (c) => {
     def.columns = [{ key: 'school_name', label: 'Madrasah' }, ...def.columns];
   }
   if (format === 'json') {
-    // Functions do not survive JSON, so apply display formatting here. Money
-    // columns stay in cents and are flagged for the page to format.
-    const isMoney = (col) => /_cents$/.test(col.key) || col.key === 'outstanding' || /\(RM\)/i.test(col.label);
-    const columns = def.columns.map(({ value, ...col }) => ({ ...col, money: isMoney(col) }));
+    // Functions do not survive JSON, so apply display formatting here.
+    const columns = def.columns.map(({ value, ...col }) => col);
     const rows = def.rows.map((row) => {
       const out = { ...row };
-      for (const col of def.columns) if (col.value && !isMoney(col)) out[col.key] = col.value(row);
+      for (const col of def.columns) if (col.value) out[col.key] = col.value(row);
       return out;
     });
     return json({ report: reportId, ...def, columns, rows, from, to });

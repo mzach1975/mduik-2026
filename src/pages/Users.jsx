@@ -24,7 +24,7 @@ import {
   useToast,
 } from '../components/ui';
 
-const ROLES = ['school_admin', 'bursar', 'teacher', 'parent'];
+const ROLES = ['school_admin', 'teacher', 'parent'];
 
 export default function Users() {
   const { t, date } = useI18n();

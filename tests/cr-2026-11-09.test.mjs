@@ -1,9 +1,8 @@
-// Change request 2026-11-09: school-level fees, no class, IC / Passport No.,
+// Change request 2026-11-09: no class, IC / Passport No. (school fees were removed 2026-12-25),
 // student/parent/teacher forms, IC logins and import duplicate flags.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from './helpers.mjs';
-import { generateMonthlyInvoices } from '../worker/src/lib/finance.js';
 import { hashPassword } from '../worker/src/lib/auth.js';
 
 const PARENT_IC = '800101-14-5566';
@@ -11,7 +10,7 @@ const TEACHER_IC = 'A12345678'; // passport
 
 function student(t, id, school = 'sch_a', ic = null) {
   t.sql(
-    "INSERT INTO students (id, school_id, full_name, ic_hash, monthly_tracking, status, created_at) VALUES (?,?,?,?,1,'active','2026-01-01')",
+    "INSERT INTO students (id, school_id, full_name, ic_hash, status, created_at) VALUES (?,?,?,?,'active','2026-01-01')",
     id,
     school,
     `Pelajar ${id}`,
@@ -35,43 +34,23 @@ async function signIn(t, identifier, password) {
   return t.raw('POST', '/auth/login', { identifier, password });
 }
 
-test('1. a school needs both fees, and a fee change applies only to later invoices', async () => {
+test('finance removed (2026-12-25): no fees on schools, no finance tables, routes or Bursar role', async () => {
   const t = await setup();
-  const base = { name: 'Sekolah C', category: 'tahfiz', adminEmail: 'c@test.my', adminName: 'Admin C' };
-  const missing = await t.call('super', 'POST', '/schools', { ...base, monthlyFeeCents: 12000 });
-  assert.equal(missing.status, 400);
-  assert.equal(missing.data.code, 'fees_required');
-  const ok = await t.call('super', 'POST', '/schools', { ...base, monthlyFeeCents: 12000, registrationFeeCents: 25050 });
+  const ok = await t.call('super', 'POST', '/schools', { name: 'Sekolah C', category: 'tahfiz', adminEmail: 'c@test.my', adminName: 'Admin C' });
   assert.equal(ok.status, 201, JSON.stringify(ok.data));
-  assert.equal(ok.data.school.registration_fee_cents, 25050);
-
-  student(t, 'st1');
-  await generateMonthlyInvoices(t.env, 'sch_a', '2026-02');
-  // School Admin edits the default monthly fee (audited with before and after).
-  const edit = await t.call('adminA', 'PATCH', '/schools/sch_a', { monthly_fee_cents: 13500 });
-  assert.equal(edit.status, 200, JSON.stringify(edit.data));
-  const log = t.one("SELECT before_json, after_json FROM audit_logs WHERE entity = 'school' AND action = 'update' AND entity_id = 'sch_a'");
-  assert.equal(JSON.parse(log.before_json).monthly_fee_cents, 10000);
-  assert.equal(JSON.parse(log.after_json).monthly_fee_cents, 13500);
-  assert.equal((await t.call('adminA', 'PATCH', '/schools/sch_a', { registration_fee_cents: '' })).status, 400);
-  await generateMonthlyInvoices(t.env, 'sch_a', '2026-03');
-  const amounts = t.many("SELECT period, amount_cents FROM invoices WHERE student_id = 'st1' ORDER BY period");
-  assert.deepEqual(amounts.map((a) => [a.period, a.amount_cents]), [['2026-02', 10000], ['2026-03', 13500]]);
-});
-
-test('2. a monthly invoice uses the approved adjusted rate, else the school default', async () => {
-  const t = await setup();
-  student(t, 'st1');
-  student(t, 'st2');
-  const req = await t.call('adminA', 'POST', '/students/st1/adjustments', { newRateCents: 0, reason: 'Anak yatim' });
-  assert.equal(req.status, 201);
-  // A pending request does not change the rate.
-  await generateMonthlyInvoices(t.env, 'sch_a', '2026-02');
-  assert.equal(t.one("SELECT amount_cents FROM invoices WHERE student_id = 'st1' AND period = '2026-02'").amount_cents, 10000);
-  assert.equal((await t.call('adminA', 'POST', `/adjustments/${req.data.id}/approve`)).status, 200);
-  await generateMonthlyInvoices(t.env, 'sch_a', '2026-03');
-  assert.equal(t.one("SELECT amount_cents FROM invoices WHERE student_id = 'st1' AND period = '2026-03'").amount_cents, 0);
-  assert.equal(t.one("SELECT amount_cents FROM invoices WHERE student_id = 'st2' AND period = '2026-03'").amount_cents, 10000);
+  for (const k of ['monthly_fee_cents', 'registration_fee_cents', 'bank_account', 'invoice_prefix', 'monthly_due_day']) assert.ok(!(k in ok.data.school), k);
+  const studentCols = t.many('PRAGMA table_info(students)').map((c) => c.name);
+  for (const c of ['monthly_fee_cents', 'monthly_tracking', 'tracking_start', 'reminders_enabled']) assert.ok(!studentCols.includes(c), c);
+  for (const table of ['invoices', 'payments', 'receipts', 'credits', 'refunds', 'write_offs', 'fee_adjustments', 'reminders']) {
+    assert.equal(t.one('SELECT COUNT(*) AS n FROM sqlite_master WHERE name = ?', table).n, 0, table);
+  }
+  for (const path of ['/invoices', '/payments', '/receipts', '/arrears', '/finance/summary', '/adjustments']) {
+    assert.equal((await t.call('adminA', 'GET', path)).status, 404, path);
+  }
+  const reports = await t.call('adminA', 'GET', '/reports');
+  for (const r of ['fee-collection', 'arrears-aging', 'receipt-register', 'refund-log', 'write-off-report']) assert.ok(!reports.data.reports.includes(r), r);
+  const bursar = await t.call('super', 'POST', '/users', { role: 'bursar', schoolId: 'sch_a', fullName: 'Bendahari', email: 'b@test.my', password: 'Password1' });
+  assert.equal(bursar.status, 403, JSON.stringify(bursar.data));
 });
 
 test('3. no fee plan, class, student phone or student email in schema, API or templates', async () => {
@@ -82,7 +61,7 @@ test('3. no fee plan, class, student phone or student email in schema, API or te
   const s = await t.call('adminA', 'POST', '/students', { classId: 'cls_a', placement: 'day', fullName: 'Ali', ic: '150101-14-1234' });
   const detail = await t.call('adminA', 'GET', `/students/${s.data.id}`);
   for (const k of ['phone', 'email', 'fee_plan_id', 'ic_hash', 'ic_enc']) assert.ok(!(k in detail.data.student), k);
-  assert.equal(detail.data.student.monthly_fee_cents, 10000);
+  assert.ok(!('monthly_fee_cents' in detail.data.student) && !('invoices' in detail.data));
   const settings = await t.call('adminA', 'GET', '/school-settings');
   assert.equal(settings.data.feePlans, undefined);
   assert.equal((await t.call('adminA', 'GET', '/students/classes')).status, 404);
@@ -348,7 +327,7 @@ test('18. the import dry run flags duplicates by IC / Passport No., email and ph
   assert.ok(students.data.report.rows[1].errors.length);
 });
 
-test('migration: existing data is backed up, class/fee plan columns dropped, rates and memberships kept', async () => {
+test('migration: existing data is backed up, class/fee plan columns dropped, finance removed, memberships kept', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const { readFileSync } = await import('node:fs');
   const { ensureSchema } = await import('../worker/src/lib/migrate.js');
@@ -359,7 +338,10 @@ test('migration: existing data is backed up, class/fee plan columns dropped, rat
     INSERT INTO students (id, school_id, full_name, class_name, phone, email, fee_plan_id, monthly_fee_cents, ic_masked, created_at)
       VALUES ('st1','s1','Kid','1A','012','kid@x','fp1',9000,'******-**-1234','x'),
              ('st2','s1','Kid2','1B','','',NULL,15000,NULL,'x');
-    INSERT INTO teachers (id, school_id, full_name, phone, status, created_at) VALUES ('t1','s1','Cikgu','012-345 6789','active','x');`);
+    INSERT INTO teachers (id, school_id, full_name, phone, status, created_at) VALUES ('t1','s1','Cikgu','012-345 6789','active','x');
+    INSERT INTO invoices (id, school_id, student_id, number, type, period, issue_date, due_date, amount_cents, created_at) VALUES ('i1','s1','st1','INV/1','monthly','2026-01','x','x',9000,'x');
+    INSERT INTO users (id, email, full_name, password_hash, status, created_at) VALUES ('ub','b@x','Bendahari','h','active','x'), ('ua','a@x','Admin','h','active','x');
+    INSERT INTO user_roles (id, user_id, school_id, role, started_at, status) VALUES ('r1','ub','s1','bursar','x','active'), ('r2','ua','s1','bursar','x','active'), ('r3','ua','s1','school_admin','x','active');`);
   const t = await setup();
   const wrap = () => Object.assign(Object.create(Object.getPrototypeOf(t.DB)), { db: raw });
   await ensureSchema({ DB: wrap() });
@@ -369,9 +351,14 @@ test('migration: existing data is backed up, class/fee plan columns dropped, rat
   assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'fee_plans'").get().n, 0);
   // CR-PR 2026-11-20 CR-7: backups are removed once the migration has finished.
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM migration_backups').get().n, 0);
-  // The fee plan rate is kept as an approved adjustment; the default-rate student gets none.
-  assert.equal(raw.prepare("SELECT new_rate_cents FROM fee_adjustments WHERE student_id = 'st1' AND status = 'approved'").get().new_rate_cents, 9000);
-  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM fee_adjustments WHERE student_id = 'st2'").get().n, 0);
+  // 2026-12-25: finance tables, fee columns and bursar roles are removed.
+  assert.ok(!cols.includes('monthly_fee_cents') && !cols.includes('monthly_tracking'));
+  const schoolCols = raw.prepare('PRAGMA table_info(schools)').all().map((c) => c.name);
+  assert.ok(!schoolCols.includes('monthly_fee_cents') && !schoolCols.includes('bank_account') && !schoolCols.includes('reg_due_day'));
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('invoices','payments','fee_adjustments','receipts')").get().n, 0);
+  assert.equal(raw.prepare("SELECT u.status FROM users u WHERE u.id = 'ub'").get().status, 'inactive');
+  assert.equal(raw.prepare("SELECT COUNT(*) AS n FROM user_roles WHERE role = 'bursar'").get().n, 0);
+  assert.equal(raw.prepare("SELECT status FROM users WHERE id = 'ua'").get().status, 'active');
   assert.equal(raw.prepare("SELECT ic_masked FROM students WHERE id = 'st1'").get().ic_masked, '********1234');
   assert.equal(raw.prepare("SELECT school_id FROM teacher_schools WHERE teacher_id = 't1'").get().school_id, 's1');
   assert.equal(raw.prepare("SELECT phone_norm FROM teachers WHERE id = 't1'").get().phone_norm, '0123456789');

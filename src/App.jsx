@@ -24,14 +24,6 @@ import Teachers from './pages/records/Teachers';
 import Parents from './pages/records/Parents';
 import Portal from './pages/portal/Portal';
 import ChildDetail from './pages/portal/ChildDetail';
-import Invoices from './pages/finance/Invoices';
-import Payments from './pages/finance/Payments';
-import Receipts from './pages/finance/Receipts';
-import Arrears from './pages/finance/Arrears';
-import Refunds from './pages/finance/Refunds';
-import WriteOffs from './pages/finance/WriteOffs';
-import Adjustments from './pages/finance/Adjustments';
-import Ledger from './pages/finance/Ledger';
 import Reports from './pages/Reports';
 import Audit from './pages/Audit';
 import Imports from './pages/Imports';
@@ -78,9 +70,8 @@ function SchoolRequired({ children }) {
 }
 
 const ADMIN = ['school_admin'];
-const FINANCE = ['school_admin', 'bursar'];
 const ADMISSIONS = ['school_admin', 'teacher'];
-const RECORDS = ['school_admin', 'bursar'];
+const RECORDS = ['school_admin'];
 const SUPER = ['super_admin'];
 
 export default function App() {
@@ -120,16 +111,8 @@ export default function App() {
         <Route path="portal" element={<RequireRole roles={['parent']}><Portal /></RequireRole>} />
         <Route path="portal/:id" element={<RequireRole roles={['parent']}><ChildDetail /></RequireRole>} />
 
-        <Route path="invoices" element={<RequireRole roles={FINANCE}><SchoolRequired><Invoices /></SchoolRequired></RequireRole>} />
-        <Route path="payments" element={<RequireRole roles={FINANCE}><SchoolRequired><Payments /></SchoolRequired></RequireRole>} />
-        <Route path="receipts" element={<RequireRole roles={FINANCE}><SchoolRequired><Receipts /></SchoolRequired></RequireRole>} />
-        <Route path="arrears" element={<RequireRole roles={FINANCE}><SchoolRequired><Arrears /></SchoolRequired></RequireRole>} />
-        <Route path="refunds" element={<RequireRole roles={FINANCE}><SchoolRequired><Refunds /></SchoolRequired></RequireRole>} />
-        <Route path="write-offs" element={<RequireRole roles={FINANCE}><SchoolRequired><WriteOffs /></SchoolRequired></RequireRole>} />
-        <Route path="adjustments" element={<RequireRole roles={FINANCE}><SchoolRequired><Adjustments /></SchoolRequired></RequireRole>} />
-        <Route path="ledger" element={<RequireRole roles={FINANCE}><SchoolRequired><Ledger /></SchoolRequired></RequireRole>} />
 
-        <Route path="reports" element={<RequireRole roles={FINANCE}><Reports /></RequireRole>} />
+        <Route path="reports" element={<RequireRole roles={RECORDS}><Reports /></RequireRole>} />
         <Route path="audit" element={<RequireRole roles={ADMIN}><Audit /></RequireRole>} />
         <Route path="imports" element={<RequireRole roles={ADMIN}><SchoolRequired><Imports /></SchoolRequired></RequireRole>} />
         <Route path="retention" element={<RequireRole roles={ADMIN}><SchoolRequired><Retention /></SchoolRequired></RequireRole>} />

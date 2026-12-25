@@ -18,17 +18,13 @@ import {
   useToast,
 } from '../components/ui';
 
-const feeOk = (v) => v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0;
-
 const EMPTY = {
   name: '', shortName: '', category: 'tahfiz', state: '', address: '', phone: '', email: '',
-  monthlyFee: '', registrationFee: '', monthlyDueDay: '7',
-  bankName: '', bankAccount: '', invoicePrefix: 'INV', receiptPrefix: 'RCP',
   adminName: '', adminEmail: '', adminPassword: '',
 };
 
 export default function Schools() {
-  const { t, money, number } = useI18n();
+  const { t, number } = useI18n();
   const { user, switchSchool } = useAuth();
   const { push } = useToast();
   const { data, loading, reload } = useApi('/schools');
@@ -50,13 +46,6 @@ export default function Schools() {
       address: school.address || '',
       phone: school.phone || '',
       email: school.email || '',
-      monthlyFee: (school.monthly_fee_cents / 100).toFixed(2),
-      registrationFee: (school.registration_fee_cents / 100).toFixed(2),
-      monthlyDueDay: String(school.monthly_due_day || 7),
-      bankName: school.bank_name || '',
-      bankAccount: school.bank_account || '',
-      invoicePrefix: school.invoice_prefix || 'INV',
-      receiptPrefix: school.receipt_prefix || 'RCP',
       adminName: '',
       adminEmail: '',
       adminPassword: '',
@@ -68,12 +57,7 @@ export default function Schools() {
     setBusy(true);
     try {
       if (modal.type === 'add') {
-        await api.post('/schools', {
-          ...form,
-          monthlyFeeCents: Math.round(Number(form.monthlyFee) * 100),
-          registrationFeeCents: Math.round(Number(form.registrationFee) * 100),
-          monthlyDueDay: Number(form.monthlyDueDay),
-        });
+        await api.post('/schools', form);
         push(t('schools.created'));
       } else {
         await api.patch(`/schools/${modal.school.id}`, {
@@ -84,13 +68,6 @@ export default function Schools() {
           address: form.address,
           phone: form.phone,
           email: form.email,
-          monthly_fee_cents: Math.round(Number(form.monthlyFee) * 100),
-          registration_fee_cents: Math.round(Number(form.registrationFee) * 100),
-          monthly_due_day: Number(form.monthlyDueDay),
-          bank_name: form.bankName,
-          bank_account: form.bankAccount,
-          invoice_prefix: form.invoicePrefix,
-          receipt_prefix: form.receiptPrefix,
         });
         push(t('schools.saved'));
       }
@@ -158,7 +135,6 @@ export default function Schools() {
             { key: 'students', label: t('common.students'), align: 'right' },
             { key: 'teachers', label: t('nav.teachers'), align: 'right' },
             { key: 'applications', label: t('nav.applications'), align: 'right' },
-            { key: 'monthly_fee_cents', label: t('schools.monthlyFee'), align: 'right', render: (r) => money(r.monthly_fee_cents) },
             { key: 'status', label: t('common.status'), render: (r) => <StatusBadge status={r.status} /> },
             {
               key: 'actions',
@@ -188,7 +164,7 @@ export default function Schools() {
         footer={
           <>
             <button type="button" className="btn btn--ghost" onClick={() => setModal(null)}>{t('common.cancel')}</button>
-            <button type="button" className="btn btn--primary" onClick={save} disabled={busy || !form.name.trim() || !feeOk(form.monthlyFee) || !feeOk(form.registrationFee)}>
+            <button type="button" className="btn btn--primary" onClick={save} disabled={busy || !form.name.trim()}>
               {busy && <span className="spinner spinner--light" />} {modal?.type === 'add' ? t('schools.createSchool') : t('common.saveChanges')}
             </button>
           </>
@@ -219,36 +195,6 @@ export default function Schools() {
           </Field>
           <Field label={t('common.address')} className="formgrid__full">
             <Textarea rows={2} value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
-          </Field>
-        </div>
-
-        <h4 className="detaillabel">{t('schools.feesTitle')}</h4>
-        <p className="muted smalltext">{t('schools.feeHint')}</p>
-        <div className="formgrid">
-          <Field label={t('schools.monthlyFee')} hint="RM" required>
-            <Input type="number" min="0" step="0.01" value={form.monthlyFee} onChange={(e) => setForm((f) => ({ ...f, monthlyFee: e.target.value }))} />
-          </Field>
-          <Field label={t('schools.registrationFee')} hint="RM" required>
-            <Input type="number" min="0" step="0.01" value={form.registrationFee} onChange={(e) => setForm((f) => ({ ...f, registrationFee: e.target.value }))} />
-          </Field>
-          <Field label={t('schools.monthlyDueDay')} hint={t('schools.dueTitle')}>
-            <Input type="number" min="1" max="28" value={form.monthlyDueDay} onChange={(e) => setForm((f) => ({ ...f, monthlyDueDay: e.target.value }))} />
-          </Field>
-          <Field label={t('schools.invoicePrefix')}>
-            <Input value={form.invoicePrefix} onChange={(e) => setForm((f) => ({ ...f, invoicePrefix: e.target.value }))} />
-          </Field>
-          <Field label={t('schools.receiptPrefix')}>
-            <Input value={form.receiptPrefix} onChange={(e) => setForm((f) => ({ ...f, receiptPrefix: e.target.value }))} />
-          </Field>
-        </div>
-
-        <h4 className="detaillabel">{t('schools.paymentTitle')}</h4>
-        <div className="formgrid">
-          <Field label={t('schools.bankName')}>
-            <Input value={form.bankName} onChange={(e) => setForm((f) => ({ ...f, bankName: e.target.value }))} />
-          </Field>
-          <Field label={t('schools.bankAccount')}>
-            <Input value={form.bankAccount} onChange={(e) => setForm((f) => ({ ...f, bankAccount: e.target.value }))} />
           </Field>
         </div>
 

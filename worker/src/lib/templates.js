@@ -156,102 +156,6 @@ export const TEMPLATES = {
     body_bm: 'Tawaran kepada {{student_name}} telah luput tanpa jawapan. Anda boleh menawarkan tempat kepada pemohon seterusnya.',
     body_en: 'The offer to {{student_name}} lapsed without a response. You may offer the place to the next applicant.',
   },
-  arrears_registration: {
-    name: 'Pendaftaran dengan tunggakan / Registration with arrears',
-    vars: ['student_name', 'amount'],
-    subject_bm: 'Pendaftaran dengan tunggakan',
-    subject_en: 'Registration with arrears — {{student_name}}',
-    body_bm: '{{student_name}} didaftarkan semula dengan tunggakan RM {{amount}}. Pendaftaran tidak disekat.',
-    body_en: '{{student_name}} is being registered again with arrears of RM {{amount}}. Registration is not blocked.',
-  },
-  invoice_monthly: {
-    name: 'Invois bulanan / Monthly invoice',
-    vars: ['invoice_no', 'amount', 'student_name', 'due_date', 'month'],
-    subject_bm: 'Invois baharu',
-    subject_en: 'New invoice — {{month}}',
-    body_bm: 'Invois {{invoice_no}} sebanyak RM {{amount}} telah dikeluarkan untuk {{student_name}}. Tarikh akhir: {{due_date}}.',
-    body_en: 'Invoice {{invoice_no}} for RM {{amount}} has been issued for {{student_name}}. Due date: {{due_date}}.',
-  },
-  invoice_registration: {
-    name: 'Invois yuran pendaftaran / Registration fee invoice',
-    vars: ['invoice_no', 'amount', 'student_name', 'due_date', 'year'],
-    subject_bm: 'Invois baharu',
-    subject_en: 'New invoice — {{year}}',
-    body_bm: 'Yuran pendaftaran {{year}} sebanyak RM {{amount}} telah dikenakan untuk {{student_name}}. Tarikh akhir: {{due_date}}.',
-    body_en: 'The {{year}} registration fee of RM {{amount}} has been charged for {{student_name}}. Due date: {{due_date}}.',
-  },
-  payment_received: {
-    name: 'Bayaran diterima / Payment received',
-    vars: ['amount', 'student_name', 'receipt_no'],
-    subject_bm: 'Bayaran diterima',
-    subject_en: 'Payment received — {{receipt_no}}',
-    body_bm: 'Bayaran RM {{amount}} telah diterima untuk {{student_name}}. Resit {{receipt_no}} boleh dimuat turun dari portal ibu bapa.',
-    body_en: 'A payment of RM {{amount}} has been received for {{student_name}}. Receipt {{receipt_no}} is available in the parent portal.',
-  },
-  arrears_reminder_1: {
-    name: 'Peringatan tunggakan (hari 3) / Arrears reminder (day 3)',
-    vars: ['invoice_no', 'amount', 'due_date', 'student_name'],
-    subject_bm: 'Peringatan tunggakan',
-    subject_en: 'Arrears reminder — {{invoice_no}}',
-    body_bm: 'Peringatan mesra: invois {{invoice_no}} sebanyak RM {{amount}} telah melepasi tarikh akhir {{due_date}}. Sila buat bayaran.',
-    body_en: 'Friendly reminder: invoice {{invoice_no}} for RM {{amount}} is past its due date of {{due_date}}. Please make payment.',
-  },
-  arrears_reminder_2: {
-    name: 'Peringatan tunggakan (hari 14) / Arrears reminder (day 14)',
-    vars: ['invoice_no', 'amount', 'due_date', 'student_name'],
-    subject_bm: 'Peringatan tunggakan',
-    subject_en: 'Arrears reminder — {{invoice_no}}',
-    body_bm: 'Notis kedua: invois {{invoice_no}} sebanyak RM {{amount}} masih belum dibayar (tarikh akhir {{due_date}}). Sila hubungi pihak madrasah.',
-    body_en: 'Second notice: invoice {{invoice_no}} for RM {{amount}} remains unpaid (due {{due_date}}). Please contact the madrasah.',
-  },
-  arrears_review: {
-    name: 'Notis rasmi menunggu semakan (bursar) / Formal notice awaiting review (bursar)',
-    vars: ['invoice_no', 'student_name'],
-    subject_bm: 'Semakan notis rasmi',
-    subject_en: 'Formal notice review — {{invoice_no}}',
-    body_bm: 'Notis formal untuk invois {{invoice_no}} ({{student_name}}) menunggu semakan Bursar sebelum dihantar.',
-    body_en: 'Formal notice for invoice {{invoice_no}} ({{student_name}}) is awaiting Bursar review before sending.',
-  },
-  formal_notice: {
-    name: 'Notis rasmi tunggakan / Formal arrears notice',
-    vars: ['invoice_no', 'amount', 'due_date', 'student_name'],
-    subject_bm: 'Notis rasmi',
-    subject_en: 'Formal notice — {{invoice_no}}',
-    body_bm: 'Notis rasmi: invois {{invoice_no}} sebanyak RM {{amount}} masih belum dibayar sejak {{due_date}}. Sila hubungi pihak madrasah segera.',
-    body_en: 'Formal notice: invoice {{invoice_no}} for RM {{amount}} remains unpaid since {{due_date}}. Please contact the madrasah immediately.',
-  },
-  refund_approved: {
-    name: 'Bayaran balik diluluskan / Refund approved',
-    vars: ['amount', 'student_name'],
-    subject_bm: 'Bayaran balik diluluskan',
-    subject_en: 'Refund approved',
-    body_bm: 'Bayaran balik RM {{amount}} untuk {{student_name}} telah diluluskan.',
-    body_en: 'A refund of RM {{amount}} for {{student_name}} has been approved.',
-  },
-  fee_adjustment: {
-    name: 'Pelarasan yuran diluluskan / Fee adjustment approved',
-    vars: ['student_name', 'amount'],
-    subject_bm: 'Pelarasan yuran diluluskan',
-    subject_en: 'Fee adjustment approved',
-    body_bm: 'Yuran bulanan untuk {{student_name}} telah diselaraskan kepada RM {{amount}} mulai invois akan datang.',
-    body_en: 'The monthly fee for {{student_name}} has been adjusted to RM {{amount}} from future invoices.',
-  },
-  tracking_on: {
-    name: 'Pemantauan yuran dihidupkan / Fee tracking on',
-    vars: ['student_name', 'start_month'],
-    subject_bm: 'Pemantauan yuran bulanan dihidupkan',
-    subject_en: 'Monthly fee tracking switched on',
-    body_bm: 'Pemantauan yuran bulanan untuk {{student_name}} telah dihidupkan. Invois bulanan pertama akan dijana pada 1 {{start_month}}.',
-    body_en: 'Monthly fee tracking for {{student_name}} is switched on. The first monthly invoice will be generated on 1 {{start_month}}.',
-  },
-  tracking_off: {
-    name: 'Pemantauan yuran dimatikan / Fee tracking off',
-    vars: ['student_name'],
-    subject_bm: 'Pemantauan yuran bulanan dimatikan',
-    subject_en: 'Monthly fee tracking switched off',
-    body_bm: 'Pemantauan yuran bulanan untuk {{student_name}} telah dimatikan. Tiada invois bulanan baharu akan dijana; invois sedia ada masih perlu dibayar.',
-    body_en: 'Monthly fee tracking for {{student_name}} is switched off. No new monthly invoices will be generated; existing invoices remain payable.',
-  },
 };
 
 export const TEXT_FIELDS = ['subject_bm', 'subject_en', 'body_bm', 'body_en'];
@@ -299,4 +203,3 @@ export function renderTemplate(tpl, vars = {}) {
   };
 }
 
-export const rm = (cents) => (Number(cents || 0) / 100).toFixed(2);

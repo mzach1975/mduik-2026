@@ -112,11 +112,10 @@ export function Avatar({ name = '', size = 40 }) {
 /* ------------------------------------------------------------------ */
 
 const TONES = {
-  green: ['accepted', 'approved', 'active', 'paid', 'completed', 'sent', 'confirmed', 'registered', 'resolved', 'accepted_offer', 'published'],
-  amber: ['pending', 'submitted', 'interview', 'waiting_list', 'partial', 'issued', 'scheduled', 'queued', 'dry_run', 'pending_review', 'offered'],
-  red: ['rejected', 'not_accepted', 'cancelled', 'overdue', 'unpaid', 'failed', 'lapsed', 'declined', 'suspended', 'inactive'],
+  green: ['accepted', 'approved', 'active', 'completed', 'sent', 'confirmed', 'registered', 'resolved', 'accepted_offer', 'published'],
+  amber: ['pending', 'submitted', 'interview', 'waiting_list', 'scheduled', 'queued', 'dry_run', 'pending_review', 'offered'],
+  red: ['rejected', 'not_accepted', 'cancelled', 'failed', 'lapsed', 'declined', 'suspended', 'inactive'],
   blue: ['new', 'info', 'submitted'],
-  purple: ['waived', 'adjustment', 'credit'],
   slate: ['draft', 'withdrawn', 'graduated', 'archived', 'dismissed', 'anonymise'],
 };
 
@@ -147,8 +146,8 @@ export function StatusBadge({ status }) {
 
 export function RoleBadge({ role }) {
   const { t } = useI18n();
-  const key = { super_admin: 'superAdmin', school_admin: 'schoolAdmin', bursar: 'bursar', teacher: 'teacher', parent: 'parent' }[role];
-  return <Badge tone={role === 'super_admin' ? 'purple' : role === 'school_admin' ? 'teal' : role === 'bursar' ? 'green' : role === 'teacher' ? 'blue' : 'sand'}>{t(`users.${key || role}`)}</Badge>;
+  const key = { super_admin: 'superAdmin', school_admin: 'schoolAdmin', teacher: 'teacher', parent: 'parent' }[role];
+  return <Badge tone={role === 'super_admin' ? 'purple' : role === 'school_admin' ? 'teal' : role === 'teacher' ? 'blue' : 'sand'}>{t(`users.${key || role}`)}</Badge>;
 }
 
 /* ------------------------------------------------------------------ */

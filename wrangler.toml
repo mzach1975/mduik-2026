@@ -15,7 +15,7 @@ binding = "DB"
 database_name = "mduik-db"
 database_id = "6425f8da-44b8-40ec-99af-5b544839fbfc"
 
-# R2 stores application documents, payment proofs and backups. The application
+# R2 stores application documents, feedback files and backups. The application
 # still falls back to D1 document storage if the binding is ever removed.
 [[r2_buckets]]
 binding = "BUCKET"

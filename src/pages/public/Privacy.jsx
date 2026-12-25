@@ -21,11 +21,6 @@ export default function Privacy() {
             <h3>{t('common.parents')}</h3>
             <p>{t('privacy.parentsText')}</p>
           </article>
-          <article>
-            <span className="legalgrid__icon"><Icon name="invoice" size={20} /></span>
-            <h3>{t('common.finance')}</h3>
-            <p>{t('privacy.financeText')}</p>
-          </article>
         </div>
 
         <div className="legalpage__rights">

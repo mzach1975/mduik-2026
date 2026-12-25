@@ -12,7 +12,6 @@ import FeedbackButton from './FeedbackButton';
 const ROLE_LABEL = {
   super_admin: 'users.superAdmin',
   school_admin: 'users.schoolAdmin',
-  bursar: 'users.bursar',
   teacher: 'users.teacher',
   parent: 'users.parent',
 };
@@ -20,7 +19,6 @@ const ROLE_LABEL = {
 function navSections(role, isSuper, hasSchool) {
   const superOnly = role === 'super';
   const admin = role === 'school_admin' || (isSuper && hasSchool);
-  const finance = admin || role === 'bursar';
   const teacher = role === 'teacher';
   const parent = role === 'parent';
   const sections = [];
@@ -44,7 +42,7 @@ function navSections(role, isSuper, hasSchool) {
     });
   }
 
-  if (admin || role === 'bursar') {
+  if (admin) {
     sections.push({
       id: 'records',
       label: 'nav.records',
@@ -56,24 +54,7 @@ function navSections(role, isSuper, hasSchool) {
     });
   }
 
-  if (finance) {
-    sections.push({
-      id: 'finance',
-      label: 'nav.finance',
-      items: [
-        { to: '/app/invoices', label: 'nav.invoices', icon: 'invoice' },
-        { to: '/app/payments', label: 'nav.payments', icon: 'payment' },
-        { to: '/app/receipts', label: 'nav.receipts', icon: 'receipt' },
-        { to: '/app/arrears', label: 'nav.arrears', icon: 'clock' },
-        { to: '/app/refunds', label: 'nav.refunds', icon: 'refund' },
-        { to: '/app/write-offs', label: 'nav.writeOffs', icon: 'writeoff' },
-        { to: '/app/adjustments', label: 'nav.adjustments', icon: 'adjust' },
-        { to: '/app/ledger', label: 'nav.ledger', icon: 'book' },
-      ],
-    });
-  }
-
-  if (admin || role === 'bursar' || superOnly) {
+  if (admin || superOnly) {
     sections.push({
       id: 'operations',
       label: 'nav.operations',

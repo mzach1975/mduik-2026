@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from './helpers.mjs';
-import { createInvoice } from '../worker/src/lib/finance.js';
 
 const IC = '800101-14-5566';
 
@@ -192,31 +191,22 @@ test('School Admin cannot delete or deactivate a parent; Super Admin can', async
   assert.equal(t.one('SELECT COUNT(*) AS n FROM parent_students').n, 0);
 });
 
-test('a parent with children at two schools sees two cards and a summed total', async () => {
+test('a parent with children at two schools sees one card per child', async () => {
   const t = await setup();
   const a = await register(t, 'adminA', 'sch_a', { parentIc: IC, parentName: 'Aminah', parentEmail: 'aminah@test.my' });
   const b = await register(t, 'adminB', 'sch_b', { parentIc: IC });
   assert.equal(b.data.parentId, a.data.parentId);
-  // Registration invoices: A = 200.00, B = 200.00. Add a monthly invoice at B.
-  await createInvoice(t.env, {
-    schoolId: 'sch_b', studentId: b.data.studentId, type: 'monthly', period: '2026-02', dueDate: '2026-02-10', amountCents: 10000, description: 'Feb',
-  });
 
   const parentUser = parentUserOf(t, a.data.parentId, 'sch_a');
   const res = await t.call(parentUser, 'GET', '/portal/children');
   assert.equal(res.status, 200, JSON.stringify(res.data));
-  const { children, schools, totalOutstanding } = res.data;
+  const { children } = res.data;
   assert.equal(children.length, 2);
   const cardA = children.find((c) => c.school_id === 'sch_a');
   const cardB = children.find((c) => c.school_id === 'sch_b');
   assert.equal(cardA.school_name, 'Sekolah A');
   assert.equal(cardB.school_name, 'Sekolah B');
-  assert.equal(cardA.outstanding, 20000);
-  assert.equal(cardB.outstanding, 30000);
-  assert.equal(cardB.invoices.length, 2);
-  assert.ok(cardB.next_due);
-  assert.equal(schools.length, 2);
-  assert.equal(totalOutstanding, cardA.outstanding + cardB.outstanding);
+  for (const k of ['outstanding', 'credit', 'invoices', 'next_due']) assert.ok(!(k in cardA), k);
 
   // Only linked children are visible.
   const other = await register(t, 'adminA', 'sch_a', { parentIc: '910101-01-0101', parentName: 'Other', parentEmail: 'other@test.my' });
@@ -224,53 +214,6 @@ test('a parent with children at two schools sees two cards and a summed total', 
   const otherView = await t.call(otherUser, 'GET', '/portal/children');
   assert.equal(otherView.data.children.length, 1);
   assert.equal((await t.call(otherUser, 'GET', `/portal/children/${a.data.studentId}`)).status, 403);
-});
-
-test("credit at one school does not pay the other school's invoices", async () => {
-  const t = await setup();
-  const a = await register(t, 'adminA', 'sch_a', { parentIc: IC, parentName: 'Aminah', parentEmail: 'aminah@test.my' });
-  const b = await register(t, 'adminB', 'sch_b', { parentIc: IC });
-
-  // Each Bursar records only their school's share of one transfer (same bank reference).
-  const payA = await t.call('adminA', 'POST', '/payments', { studentId: a.data.studentId, amountCents: 50000, method: 'bank', bankRef: 'TRF-001' });
-  assert.equal(payA.status, 201, JSON.stringify(payA.data));
-  assert.equal(payA.data.credit.amount_cents, 30000); // 500.00 paid against 200.00 due at A
-  const payB = await t.call('adminB', 'POST', '/payments', { studentId: b.data.studentId, amountCents: 5000, method: 'bank', bankRef: 'TRF-001' });
-  assert.equal(payB.status, 201);
-  // A school cannot record a payment for another school's student.
-  assert.equal((await t.call('adminA', 'POST', '/payments', { studentId: b.data.studentId, amountCents: 100, method: 'cash' })).status, 404);
-
-  // A credit row for school A, even if attached to school B's student, is never used at B.
-  t.sql("INSERT INTO credits (id, school_id, student_id, amount_cents, remaining_cents, source, created_at) VALUES ('crd_x','sch_a',?,9999,9999,'test','2026-01-01')", b.data.studentId);
-  const { invoice } = await createInvoice(t.env, {
-    schoolId: 'sch_b', studentId: b.data.studentId, type: 'monthly', period: '2026-02', dueDate: '2026-02-10', amountCents: 10000, description: 'Feb',
-  });
-  const inv = t.one('SELECT * FROM invoices WHERE id = ?', invoice.id);
-  assert.equal(inv.credited_cents, 0);
-  assert.equal(inv.status, 'unpaid');
-  assert.equal(t.one("SELECT remaining_cents FROM credits WHERE school_id = 'sch_a' AND student_id = ?", a.data.studentId).remaining_cents, 30000);
-  assert.equal(t.one("SELECT remaining_cents FROM credits WHERE id = 'crd_x'").remaining_cents, 9999);
-
-  // Same-school credit is still applied.
-  const { invoice: invA } = await createInvoice(t.env, {
-    schoolId: 'sch_a', studentId: a.data.studentId, type: 'monthly', period: '2026-02', dueDate: '2026-02-10', amountCents: 10000, description: 'Feb',
-  });
-  assert.equal(t.one('SELECT credited_cents FROM invoices WHERE id = ?', invA.id).credited_cents, 10000);
-});
-
-test('a student who withdraws keeps that school’s arrears there', async () => {
-  const t = await setup();
-  const a = await register(t, 'adminA', 'sch_a', { parentIc: IC, parentName: 'Aminah', parentEmail: 'aminah@test.my' });
-  const b = await register(t, 'adminB', 'sch_b', { parentIc: IC });
-  const res = await t.call('adminA', 'PATCH', `/students/${a.data.studentId}`, { status: 'withdrawn' });
-  assert.equal(res.status, 200);
-  const arrearsA = t.one("SELECT SUM(amount_cents - paid_cents - credited_cents - waived_cents) AS n FROM invoices WHERE school_id = 'sch_a' AND status IN ('unpaid','partial')").n;
-  assert.equal(arrearsA, 20000);
-  const parentUser = parentUserOf(t, a.data.parentId, 'sch_b');
-  const portal = await t.call(parentUser, 'GET', '/portal/children');
-  assert.equal(portal.data.children.find((c) => c.school_id === 'sch_a').outstanding, 20000);
-  assert.equal(portal.data.children.find((c) => c.school_id === 'sch_b').outstanding, 20000);
-  assert.equal(b.status, 201);
 });
 
 test('the public application form does not create a parent', async () => {

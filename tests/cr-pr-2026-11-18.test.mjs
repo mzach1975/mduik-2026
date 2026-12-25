@@ -35,11 +35,9 @@ test('CR-2: a class with students cannot be deleted; only School Admin manages c
   const del = await t.call('adminA', 'DELETE', '/classes/cls_a');
   assert.equal(del.status, 409);
   assert.equal(del.data.code, 'class_in_use');
-  t.sql("INSERT INTO users (id, email, full_name, password_hash, status, created_at) VALUES ('usr_bur','b@test','B','x','active','x')");
-  t.sql("INSERT INTO user_roles (id, user_id, school_id, role, started_at, status) VALUES ('url_bur','usr_bur','sch_a','bursar','x','active')");
-  const bursar = { id: 'usr_bur', school: 'sch_a' };
-  assert.equal((await t.call(bursar, 'GET', '/classes')).status, 200);
-  assert.equal((await t.call(bursar, 'POST', '/classes', { name: 'Y' })).status, 403);
+  t.sql("INSERT INTO users (id, email, full_name, password_hash, status, created_at) VALUES ('usr_tch','t@test','T','x','active','x')");
+  t.sql("INSERT INTO user_roles (id, user_id, school_id, role, started_at, status) VALUES ('url_tch','usr_tch','sch_a','teacher','x','active')");
+  assert.equal((await t.call({ id: 'usr_tch', school: 'sch_a' }, 'POST', '/classes', { name: 'Y' })).status, 403);
 });
 
 test('CR-1/3/5: add student requires class and placement; registration date defaults to today, not in the future', async () => {

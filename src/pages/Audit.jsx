@@ -58,7 +58,7 @@ export default function Audit() {
         <div className="toolbar toolbar--wrap">
           <div className="toolbar__filters">
             <Field label={t('audit.filterEntity')}>
-              <Input value={entity} onChange={update(setEntity)} placeholder="student, invoice…" />
+              <Input value={entity} onChange={update(setEntity)} placeholder="student, application…" />
             </Field>
             <Field label={t('audit.filterAction')}>
               <Input value={action} onChange={update(setAction)} placeholder="view, create…" />

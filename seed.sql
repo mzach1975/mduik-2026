@@ -2,6 +2,5 @@
 -- The first Super Admin comes from the BOOTSTRAP_ADMIN secret (see CODE.md).
 INSERT OR IGNORE INTO retention_config (id, data_type, months, description_bm, description_en) VALUES ('ret_1', 'rejected_application', 12, 'Permohonan ditolak: 12 bulan selepas keputusan', 'Rejected applications: 12 months after decision');
 INSERT OR IGNORE INTO retention_config (id, data_type, months, description_bm, description_en) VALUES ('ret_2', 'graduated_student', NULL, 'Pelajar graduan: disimpan sebagai alumni (tiada pemadaman)', 'Graduated students: retained as alumni (no deletion)');
-INSERT OR IGNORE INTO retention_config (id, data_type, months, description_bm, description_en) VALUES ('ret_3', 'financial_record', NULL, 'Rekod kewangan: sehingga baki dijelaskan atau dihapus kira', 'Financial records: until settled or written off');
 INSERT OR IGNORE INTO retention_config (id, data_type, months, description_bm, description_en) VALUES ('ret_4', 'audit_log', 3, 'Log audit: 3 bulan', 'Audit log: 3 months');
 INSERT OR IGNORE INTO retention_config (id, data_type, months, description_bm, description_en) VALUES ('ret_5', 'withdrawn_student', NULL, 'Pelajar berhenti: ditanda, bukan dipadam', 'Withdrawn students: marked, not deleted');

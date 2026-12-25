@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { setup } from './helpers.mjs';
 import worker from '../worker/src/index.js';
 import { signToken, SESSION_COOKIE } from '../worker/src/lib/auth.js';
-import { purgeAuditLogs } from '../worker/src/lib/finance.js';
+import { purgeAuditLogs } from '../worker/src/lib/maintenance.js';
+import { notify } from '../worker/src/lib/notify.js';
 import { ensureSchema } from '../worker/src/lib/migrate.js';
 
 const base = { ic: '150101-14-1234', classId: 'cls_a', placement: 'boarding' };
@@ -55,38 +56,37 @@ test('CR-1/CR-2: Super Admin lists, edits, switches off and restores email templ
   assert.equal((await t.call('adminA', 'GET', '/email-templates')).status, 403);
   const list = await t.call('super', 'GET', '/email-templates');
   assert.equal(list.status, 200);
-  const tracking = list.data.templates.find((x) => x.key === 'tracking_off');
-  assert.ok(tracking && tracking.enabled && !tracking.customised && tracking.vars.includes('student_name'));
+  const lapsed = list.data.templates.find((x) => x.key === 'offer_lapsed');
+  assert.ok(lapsed && lapsed.enabled && !lapsed.customised && lapsed.vars.includes('student_name'));
+  assert.ok(!list.data.templates.some((x) => /invoice|payment|arrears|tracking|refund|fee_adjustment/.test(x.key)));
 
   // Unknown placeholders and empty text are rejected.
-  const badVar = await t.call('super', 'PATCH', '/email-templates/tracking_off', { bodyEn: 'Hi {{nope}}' });
+  const badVar = await t.call('super', 'PATCH', '/email-templates/offer_lapsed', { bodyEn: 'Hi {{nope}}' });
   assert.equal(badVar.data.code, 'template_unknown_vars');
-  assert.equal((await t.call('super', 'PATCH', '/email-templates/tracking_off', { subjectBm: ' ' })).data.code, 'template_required');
+  assert.equal((await t.call('super', 'PATCH', '/email-templates/offer_lapsed', { subjectBm: ' ' })).data.code, 'template_required');
 
-  const saved = await t.call('super', 'PATCH', '/email-templates/tracking_off', { bodyBm: 'Dimatikan untuk {{student_name}}.' });
+  const saved = await t.call('super', 'PATCH', '/email-templates/offer_lapsed', { bodyBm: 'Dimatikan untuk {{student_name}}.' });
   assert.equal(saved.status, 200);
   assert.equal(saved.data.template.customised, true);
   assert.ok(t.one("SELECT 1 AS ok FROM audit_logs WHERE entity = 'email_template' AND action = 'update'"));
 
   // The edited text is used for the next notification.
-  const s = await t.call('adminA', 'POST', '/students', { ...base, fullName: 'Ali' });
-  t.sql("INSERT INTO parents (id, full_name, email, created_at) VALUES ('par1','Ibu','ibu@test','x')");
-  t.sql("INSERT INTO parent_students (id, parent_id, student_id, relationship, school_id) VALUES ('ps1','par1',?,'mother','sch_a')", s.data.id);
-  await t.call('adminA', 'POST', `/students/${s.data.id}/tracking`, { enabled: false });
-  let n = t.one("SELECT subject, body, email_status FROM notifications WHERE type = 'tracking_off' ORDER BY created_at DESC LIMIT 1");
+  const send = () => notify(t.env, { schoolId: 'sch_a', email: 'admin@test', name: 'Admin', type: 'offer_lapsed', template: 'offer_lapsed', vars: { reference: 'APP-1', student_name: 'ALI' } });
+  await send();
+  let n = t.one("SELECT subject, body, email_status FROM notifications WHERE type = 'offer_lapsed' ORDER BY created_at DESC LIMIT 1");
   assert.ok(n.body.startsWith('Dimatikan untuk ALI.'));
-  assert.ok(n.body.includes('Monthly fee tracking for ALI is switched off'));
-  assert.equal(n.subject, 'Pemantauan yuran bulanan dimatikan / Monthly fee tracking switched off');
+  assert.ok(n.body.includes('The offer to ALI lapsed without a response'));
+  assert.equal(n.subject, 'Tawaran luput / Offer lapsed — APP-1');
 
   // Switched off: the portal notification is kept, the email is not sent.
-  assert.equal((await t.call('super', 'PATCH', '/email-templates/tracking_off', { enabled: false })).status, 200);
+  assert.equal((await t.call('super', 'PATCH', '/email-templates/offer_lapsed', { enabled: false })).status, 200);
   t.sql('DELETE FROM notifications');
-  await t.call('adminA', 'POST', `/students/${s.data.id}/tracking`, { enabled: false });
-  n = t.one("SELECT email_status FROM notifications WHERE type = 'tracking_off'");
+  await send();
+  n = t.one("SELECT email_status FROM notifications WHERE type = 'offer_lapsed'");
   assert.equal(n.email_status, 'disabled');
 
   // Restore default text; the on/off choice stays.
-  const reset = await t.call('super', 'DELETE', '/email-templates/tracking_off');
+  const reset = await t.call('super', 'DELETE', '/email-templates/offer_lapsed');
   assert.equal(reset.data.template.customised, false);
   assert.equal(reset.data.template.enabled, false);
 

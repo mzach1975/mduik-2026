@@ -1,10 +1,8 @@
 import { Hono } from 'hono';
 import { authMiddleware, requireRoles, encryptIc, hashIc } from '../lib/auth.js';
-import { id, nowIso, today, readJson, bad, json, yearOf, daysBetween, pageParams, pagingMeta, stripIc, normalizeIc, validIc, upperName } from '../lib/util.js';
+import { id, nowIso, today, readJson, bad, json, daysBetween, pageParams, pagingMeta, stripIc, normalizeIc, validIc, upperName } from '../lib/util.js';
 import { audit } from '../lib/audit.js';
 import { notify, notifyRoles, notifyParentsOfStudent } from '../lib/notify.js';
-import { rm } from '../lib/templates.js';
-import { createInvoice, dueDateFor, studentBalance } from '../lib/finance.js';
 import { planParent, planFailure, commitParent, linkParentToStudent, ensureParentLogin } from '../lib/parents.js';
 import { message } from '../lib/people.js';
 import { newStudentFields } from '../lib/students.js';
@@ -440,7 +438,6 @@ admissions.post('/applications/:id/register', requireRoles('school_admin'), asyn
   if (app.status !== 'accepted') return bad('Hanya pemohon diterima boleh didaftarkan. / Only accepted applicants can be registered.');
   if (app.status === 'registered') return bad('Sudah didaftarkan. / Already registered.', 409);
   const body = await readJson(c);
-  const school = auth.school;
 
   // The student's IC / Passport No. is mandatory: from the application, or entered on the registration form.
   let studentIc = { hash: app.ic_hash, enc: app.ic_enc, masked: app.ic_masked };
@@ -479,26 +476,12 @@ admissions.post('/applications/:id/register', requireRoles('school_admin'), asyn
     .bind(studentIc.hash, auth.activeSchool)
     .first();
 
-  // FR-FIN-26: arrears notice on re-registration (never blocks).
-  let arrearsWarning = null;
-  if (existing) {
-    const bal = await studentBalance(c.env, existing.id);
-    if (bal.outstanding > 0) {
-      arrearsWarning = { studentId: existing.id, outstanding: bal.outstanding };
-      await notifyRoles(c.env, auth.activeSchool, ['school_admin', 'bursar'], {
-        template: 'arrears_registration',
-        vars: { student_name: existing.full_name, amount: rm(bal.outstanding) },
-      });
-    }
-  }
-
   const studentId = existing?.id || id('std');
   if (!existing) {
-    // Monthly invoices use the school's default monthly fee unless an adjustment is approved later.
     await c.env.DB.prepare(
       `INSERT INTO students (id, school_id, full_name, ic_hash, ic_enc, ic_masked, dob, gender, address,
-        monthly_fee_cents, monthly_tracking, status, application_id, registration_date, class_id, placement, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,0,0,'active',?,?,?,?,?)`,
+        status, application_id, registration_date, class_id, placement, created_at)
+       VALUES (?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?)`,
     )
       .bind(
         studentId,
@@ -527,22 +510,8 @@ admissions.post('/applications/:id/register', requireRoles('school_admin'), asyn
   await linkParentToStudent(c.env, parent.id, studentId, auth.activeSchool, body.relationship);
   const login = await ensureParentLogin(c.env, parent, auth.activeSchool, { appUrl: c.env.APP_URL || new URL(c.req.url).origin });
 
-  const year = yearOf(today());
-  const dueDate = dueDateFor(year, school.reg_due_month, school.reg_due_day);
-  const regAmount = school.registration_fee_cents;
-  const { invoice } = await createInvoice(c.env, {
-    schoolId: auth.activeSchool,
-    studentId,
-    type: 'registration',
-    period: String(year),
-    issueDate: today(),
-    dueDate,
-    amountCents: regAmount,
-    description: `Yuran pendaftaran ${year} / Registration fee ${year}`,
-  });
-
   await c.env.DB.prepare("UPDATE applications SET status = 'registered' WHERE id = ?").bind(appId).run();
-  return json({ studentId, invoice, parentId: parent.id, parentLinked: !parentPlan.create, parentLoginCreated: login.created, arrearsWarning }, 201);
+  return json({ studentId, parentId: parent.id, parentLinked: !parentPlan.create, parentLoginCreated: login.created }, 201);
 });
 
 admissions.get('/interviews', staffAdmissions, async (c) => {

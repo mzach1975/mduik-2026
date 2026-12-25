@@ -279,17 +279,6 @@ export function can(auth, capabilities) {
   const role = auth.roleInSchool;
   const map = {
     school_admin: ['*'],
-    bursar: [
-      'finance.read',
-      'finance.write',
-      'refund.request',
-      'refund.approve',
-      'adjustment.request',
-      'records.read',
-      'students.read',
-      'reports.finance',
-      'notifications.read',
-    ],
     teacher: ['interview.view', 'interview.score', 'applications.read', 'notifications.read'],
     parent: ['portal'],
   };

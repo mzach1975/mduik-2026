@@ -22,7 +22,6 @@ const ins = (table, obj) => {
 const retention = [
   { id: 'ret_1', type: 'rejected_application', months: 12, bm: 'Permohonan ditolak: 12 bulan selepas keputusan', en: 'Rejected applications: 12 months after decision' },
   { id: 'ret_2', type: 'graduated_student', months: null, bm: 'Pelajar graduan: disimpan sebagai alumni (tiada pemadaman)', en: 'Graduated students: retained as alumni (no deletion)' },
-  { id: 'ret_3', type: 'financial_record', months: null, bm: 'Rekod kewangan: sehingga baki dijelaskan atau dihapus kira', en: 'Financial records: until settled or written off' },
   { id: 'ret_4', type: 'audit_log', months: 3, bm: 'Log audit: 3 bulan', en: 'Audit log: 3 months' },
   { id: 'ret_5', type: 'withdrawn_student', months: null, bm: 'Pelajar berhenti: ditanda, bukan dipadam', en: 'Withdrawn students: marked, not deleted' },
 ];

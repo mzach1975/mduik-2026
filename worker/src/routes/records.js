@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { authMiddleware, requireRoles, encryptIc, hashIc, revokeAllSessions } from '../lib/auth.js';
-import { id, nowIso, today, readJson, bad, json, pageParams, pagingMeta, yearOf, stripIc, normalizeIc, validIc, upperName } from '../lib/util.js';
+import { id, nowIso, readJson, bad, json, pageParams, pagingMeta, stripIc, normalizeIc, validIc, upperName } from '../lib/util.js';
 import {
   planParent,
   planFailure,
@@ -15,16 +15,12 @@ import {
 import { EMAIL_RE, message } from '../lib/people.js';
 import { registerTeacher, findTeacherByIc, publicTeacher, teacherSchools, membership } from '../lib/teachers.js';
 import { audit } from '../lib/audit.js';
-import { notifyParentsOfStudent } from '../lib/notify.js';
-import { rm } from '../lib/templates.js';
-import { studentBalance, createInvoice, dueDateFor, ADJUSTED_RATE_SQL, monthlyRate, studentMonthlyRate } from '../lib/finance.js';
-import { buildReceiptPdf } from '../lib/pdf.js';
 import { PLACEMENTS, newStudentFields, activeClass, registrationDateError, studentFieldMessage } from '../lib/students.js';
 
 const records = new Hono();
 records.use('*', authMiddleware);
 
-const staffOnly = requireRoles('school_admin', 'bursar');
+const staffOnly = requireRoles('school_admin');
 
 records.get('/students', staffOnly, async (c) => {
   const auth = c.get('auth');
@@ -42,8 +38,6 @@ records.get('/students', staffOnly, async (c) => {
     where.push('s.status = ?');
     binds.push(c.req.query('status'));
   }
-  if (c.req.query('tracking') === 'on') where.push('s.monthly_tracking = 1');
-  if (c.req.query('tracking') === 'off') where.push('s.monthly_tracking = 0');
   if (c.req.query('classId')) {
     where.push('s.class_id = ?');
     binds.push(c.req.query('classId'));
@@ -55,32 +49,28 @@ records.get('/students', staffOnly, async (c) => {
   const w = where.join(' AND ');
   const count = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM students s WHERE ${w}`).bind(...binds).first();
   const { results } = await c.env.DB.prepare(
-    `SELECT s.*, ${ADJUSTED_RATE_SQL} AS adjusted_rate, (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name,
-       (SELECT COALESCE(SUM(i.amount_cents - i.paid_cents - i.credited_cents - i.waived_cents),0)
-        FROM invoices i WHERE i.student_id = s.id AND i.status IN ('unpaid','partial')) AS outstanding,
-       (SELECT COALESCE(SUM(cr.remaining_cents),0) FROM credits cr WHERE cr.student_id = s.id) AS credit
+    `SELECT s.*, (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name
      FROM students s
      WHERE ${w} ORDER BY s.full_name LIMIT ? OFFSET ?`,
   )
     .bind(...binds, pageSize, offset)
     .all();
   return json({
-    students: results.map((s) => publicStudent(s, auth.school)),
+    students: results.map(publicStudent),
     ...pagingMeta(count?.n || 0, page, pageSize),
   });
 });
 
-/** Student fields for the client: no IC hash/ciphertext, and the monthly rate in force. */
-function publicStudent(s, school) {
-  const { adjusted_rate: adjusted, monthly_fee_cents: _legacy, ...rest } = stripIc(s);
-  return { ...rest, monthly_fee_cents: monthlyRate(adjusted ?? null, school || {}), has_adjusted_rate: adjusted !== null && adjusted !== undefined };
+/** Student fields for the client: no IC hash/ciphertext. */
+function publicStudent(s) {
+  return stripIc(s);
 }
 
 records.get('/students/:id', staffOnly, async (c) => {
   const auth = c.get('auth');
   const studentId = c.req.param('id');
   const student = await c.env.DB.prepare(
-    `SELECT s.*, ${ADJUSTED_RATE_SQL} AS adjusted_rate, (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name
+    `SELECT s.*, (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name
      FROM students s WHERE s.id = ? AND s.school_id = ?`,
   )
     .bind(studentId, auth.activeSchool)
@@ -93,26 +83,9 @@ records.get('/students/:id', staffOnly, async (c) => {
   )
     .bind(studentId)
     .all();
-  const invoices = await c.env.DB.prepare('SELECT * FROM invoices WHERE student_id = ? ORDER BY issue_date DESC')
-    .bind(studentId)
-    .all();
-  const payments = await c.env.DB.prepare(
-    `SELECT p.*, r.number AS receipt_number FROM payments p LEFT JOIN receipts r ON r.id = p.receipt_id
-     WHERE p.student_id = ? ORDER BY p.paid_at DESC`,
-  )
-    .bind(studentId)
-    .all();
-  const balance = await studentBalance(c.env, studentId);
-  const adjustments = await c.env.DB.prepare('SELECT * FROM fee_adjustments WHERE student_id = ? ORDER BY created_at DESC')
-    .bind(studentId)
-    .all();
   return json({
-    student: publicStudent(student, auth.school),
+    student: publicStudent(student),
     parents: parents.results,
-    invoices: invoices.results,
-    payments: payments.results,
-    balance,
-    adjustments: adjustments.results,
   });
 });
 
@@ -137,8 +110,8 @@ records.post('/students', requireRoles('school_admin'), async (c) => {
   const studentId = id('std');
   await c.env.DB.prepare(
     `INSERT INTO students (id, school_id, full_name, ic_hash, ic_enc, ic_masked, dob, gender, address,
-      monthly_fee_cents, monthly_tracking, tracking_start, status, registration_date, class_id, placement, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+      status, registration_date, class_id, placement, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   )
     .bind(
       studentId,
@@ -150,8 +123,6 @@ records.post('/students', requireRoles('school_admin'), async (c) => {
       body.dob || null,
       body.gender || null,
       String(body.address || '').slice(0, 500),
-      body.monthlyTracking ? 1 : 0,
-      body.monthlyTracking ? nextMonthStart() : null,
       status,
       extra.registration_date,
       extra.class_id,
@@ -196,7 +167,6 @@ records.patch('/students/:id', requireRoles('school_admin'), async (c) => {
     .first();
   if (!student) return bad('Not found', 404);
   const body = await readJson(c);
-  // The monthly rate changes only through the adjustment flow (Bursar requests, School Admin approves).
   const allowed = ['full_name', 'dob', 'gender', 'address', 'status'];
   const updates = {};
   for (const f of allowed) if (body[f] !== undefined) updates[f] = body[f];
@@ -333,145 +303,6 @@ records.delete('/classes/:id', requireRoles('school_admin'), async (c) => {
   }
   await c.env.DB.prepare('DELETE FROM classes WHERE id = ?').bind(cls.id).run();
   await audit(c, 'delete', 'class', cls.id, { before: { name: cls.name, description: cls.description, status: cls.status } });
-  return json({ ok: true });
-});
-
-records.post('/students/:id/tracking', requireRoles('school_admin'), async (c) => {
-  const auth = c.get('auth');
-  const studentId = c.req.param('id');
-  const student = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
-    .bind(studentId, auth.activeSchool)
-    .first();
-  if (!student) return bad('Not found', 404);
-  const body = await readJson(c);
-  const enabled = !!body.enabled;
-  const trackingStart = enabled ? nextMonthStart() : null;
-  await c.env.DB.prepare('UPDATE students SET monthly_tracking = ?, tracking_start = ? WHERE id = ?')
-    .bind(enabled ? 1 : 0, trackingStart, studentId)
-    .run();
-  await notifyParentsOfStudent(c.env, studentId, {
-    schoolId: auth.activeSchool,
-    template: enabled ? 'tracking_on' : 'tracking_off',
-    vars: { student_name: student.full_name, start_month: trackingStart || '' },
-  });
-  return json({ ok: true, monthlyTracking: enabled ? 1 : 0, trackingStart });
-});
-
-function nextMonthStart() {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
-}
-
-records.post('/students/:id/reminders', requireRoles('school_admin', 'bursar'), async (c) => {
-  const auth = c.get('auth');
-  const studentId = c.req.param('id');
-  const student = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
-    .bind(studentId, auth.activeSchool)
-    .first();
-  if (!student) return bad('Not found', 404);
-  const body = await readJson(c);
-  await c.env.DB.prepare('UPDATE students SET reminders_enabled = ? WHERE id = ?')
-    .bind(body.enabled ? 1 : 0, studentId)
-    .run();
-  return json({ ok: true, remindersEnabled: body.enabled ? 1 : 0 });
-});
-
-records.post('/students/:id/registration-invoice', requireRoles('school_admin'), async (c) => {
-  const auth = c.get('auth');
-  const studentId = c.req.param('id');
-  const student = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
-    .bind(studentId, auth.activeSchool)
-    .first();
-  if (!student) return bad('Not found', 404);
-  const year = yearOf(today());
-  const dueDate = dueDateFor(year, auth.school.reg_due_month, auth.school.reg_due_day);
-  const amount = auth.school.registration_fee_cents;
-  const { invoice, created } = await createInvoice(c.env, {
-    schoolId: auth.activeSchool,
-    studentId,
-    type: 'registration',
-    period: String(year),
-    issueDate: today(),
-    dueDate,
-    amountCents: amount,
-    description: `Yuran pendaftaran ${year} / Registration fee ${year}`,
-  });
-  return json({ invoice, created });
-});
-
-/* ------------------------- Fee adjustments ------------------------- */
-records.get('/adjustments', staffOnly, async (c) => {
-  const auth = c.get('auth');
-  const { results } = await c.env.DB.prepare(
-    `SELECT fa.*, s.full_name AS student_name, u1.full_name AS requester_name, u2.full_name AS approver_name
-     FROM fee_adjustments fa JOIN students s ON s.id = fa.student_id
-     LEFT JOIN users u1 ON u1.id = fa.requested_by LEFT JOIN users u2 ON u2.id = fa.approved_by
-     WHERE fa.school_id = ? ORDER BY fa.created_at DESC LIMIT 100`,
-  )
-    .bind(auth.activeSchool)
-    .all();
-  return json({ adjustments: results });
-});
-
-records.post('/students/:id/adjustments', requireRoles('bursar', 'school_admin'), async (c) => {
-  const auth = c.get('auth');
-  const studentId = c.req.param('id');
-  const student = await c.env.DB.prepare('SELECT * FROM students WHERE id = ? AND school_id = ?')
-    .bind(studentId, auth.activeSchool)
-    .first();
-  if (!student) return bad('Not found', 404);
-  const body = await readJson(c);
-  if (!body.reason) return bad('Sebab diperlukan. / A reason is required.');
-  const newRate = body.newRateCents === null || body.newRateCents === '' || body.newRateCents === undefined ? NaN : Number(body.newRateCents);
-  if (!Number.isInteger(newRate) || newRate < 0 || newRate > 100000000) return bad('Kadar tidak sah. / Invalid rate.');
-  const adjId = id('adj');
-  const oldRate = await studentMonthlyRate(c.env, studentId, auth.school);
-  await c.env.DB.prepare(
-    `INSERT INTO fee_adjustments (id, school_id, student_id, old_rate_cents, new_rate_cents, reason, status, requested_by, created_at)
-     VALUES (?,?,?,?,?,?,'pending',?,?)`,
-  )
-    .bind(adjId, auth.activeSchool, studentId, oldRate, newRate, body.reason, auth.user.id, nowIso())
-    .run();
-  await audit(c, 'request', 'fee_adjustment', adjId, { after: { studentId, oldRate, newRate, reason: body.reason } });
-  return json({ id: adjId }, 201);
-});
-
-records.post('/adjustments/:id/approve', requireRoles('school_admin'), async (c) => {
-  const auth = c.get('auth');
-  const adj = await c.env.DB.prepare('SELECT * FROM fee_adjustments WHERE id = ? AND school_id = ?')
-    .bind(c.req.param('id'), auth.activeSchool)
-    .first();
-  if (!adj) return bad('Not found', 404);
-  if (adj.status !== 'pending') return bad('Permohonan sudah diproses. / Request already processed.');
-  await c.env.DB.prepare("UPDATE fee_adjustments SET status = 'approved', approved_by = ?, effective_date = ? WHERE id = ?")
-    .bind(auth.user.id, today(), adj.id)
-    .run();
-  await c.env.DB.prepare('UPDATE students SET monthly_fee_cents = ? WHERE id = ?').bind(adj.new_rate_cents, adj.student_id).run();
-  const student = await c.env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(adj.student_id).first();
-  await audit(c, 'approve', 'fee_adjustment', adj.id, {
-    before: { rate: adj.old_rate_cents },
-    after: { rate: adj.new_rate_cents, studentId: adj.student_id },
-  });
-  await notifyParentsOfStudent(c.env, adj.student_id, {
-    schoolId: auth.activeSchool,
-    template: 'fee_adjustment',
-    vars: { student_name: student.full_name, amount: rm(adj.new_rate_cents) },
-  });
-  return json({ ok: true });
-});
-
-records.post('/adjustments/:id/reject', requireRoles('school_admin'), async (c) => {
-  const auth = c.get('auth');
-  const adj = await c.env.DB.prepare('SELECT * FROM fee_adjustments WHERE id = ? AND school_id = ?')
-    .bind(c.req.param('id'), auth.activeSchool)
-    .first();
-  if (!adj) return bad('Not found', 404);
-  if (adj.status !== 'pending') return bad('Permohonan sudah diproses. / Request already processed.');
-  const body = await readJson(c);
-  await c.env.DB.prepare("UPDATE fee_adjustments SET status = 'rejected', approved_by = ? WHERE id = ? AND status = 'pending'")
-    .bind(auth.user.id, adj.id)
-    .run();
-  await audit(c, 'reject', 'fee_adjustment', adj.id, { after: { reason: body.reason || '' } });
   return json({ ok: true });
 });
 
@@ -882,56 +713,19 @@ records.delete('/parents/:id', superOnly, async (c) => {
 });
 
 /* --------------------------- Parent portal --------------------------- */
-/**
- * One card per linked child. Each card carries its own school's balance, credit,
- * next payment and open invoices; credit never offsets another school's balance.
- */
+/** One card per linked child (across madrasahs): name, madrasah, class, placement, status. */
 records.get('/portal/children', requireRoles('parent'), async (c) => {
   const auth = c.get('auth');
-  if (!auth.parent) return json({ children: [], schools: [], totalOutstanding: 0 });
+  if (!auth.parent) return json({ children: [] });
   const { results: children } = await c.env.DB.prepare(
-    `SELECT s.id, s.full_name, s.status, s.school_id, s.placement, sc.name AS school_name, sc.category,
-       (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name,
-       (SELECT COALESCE(SUM(i.amount_cents - i.paid_cents - i.credited_cents - i.waived_cents),0)
-        FROM invoices i WHERE i.student_id = s.id AND i.school_id = s.school_id AND i.status IN ('unpaid','partial')) AS outstanding,
-       (SELECT COALESCE(SUM(cr.remaining_cents),0) FROM credits cr WHERE cr.student_id = s.id AND cr.school_id = s.school_id) AS credit
+    `SELECT s.id, s.full_name, s.status, s.school_id, s.placement, s.registration_date, sc.name AS school_name, sc.category,
+       (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name
      FROM parent_students ps JOIN students s ON s.id = ps.student_id JOIN schools sc ON sc.id = s.school_id
      WHERE ps.parent_id = ? ORDER BY sc.name, s.full_name`,
   )
     .bind(auth.parent.id)
     .all();
-  const ids = children.map((ch) => ch.id);
-  const { results: open } = ids.length
-    ? await c.env.DB.prepare(
-        `SELECT id, student_id, school_id, number, type, period, due_date, status,
-           amount_cents, (amount_cents - paid_cents - credited_cents - waived_cents) AS outstanding_cents
-         FROM invoices WHERE student_id IN (${ids.map(() => '?').join(',')}) AND status IN ('unpaid','partial')
-         ORDER BY due_date ASC, issue_date ASC`,
-      )
-        .bind(...ids)
-        .all()
-    : { results: [] };
-  const cards = children.map((ch) => {
-    const invoices = open.filter((i) => i.student_id === ch.id && i.school_id === ch.school_id);
-    const next = invoices[0] || null;
-    return {
-      ...ch,
-      next_due: next?.due_date || null,
-      next_due_amount: next ? next.outstanding_cents : 0,
-      invoices: invoices.slice(0, 5),
-      invoice_count: invoices.length,
-    };
-  });
-  const bySchool = new Map();
-  for (const ch of cards) {
-    const row = bySchool.get(ch.school_id) || { school_id: ch.school_id, school_name: ch.school_name, outstanding: 0, credit: 0 };
-    row.outstanding += ch.outstanding;
-    row.credit += ch.credit;
-    bySchool.set(ch.school_id, row);
-  }
-  const schools = [...bySchool.values()];
-  const totalOutstanding = schools.reduce((sum, sc) => sum + sc.outstanding, 0);
-  return json({ children: cards, schools, totalOutstanding });
+  return json({ children });
 });
 
 records.get('/portal/children/:id', requireRoles('parent'), async (c) => {
@@ -941,20 +735,10 @@ records.get('/portal/children/:id', requireRoles('parent'), async (c) => {
     .bind(auth.parent?.id, studentId)
     .first();
   if (!link) return bad('Forbidden', 403);
-  const student = await c.env.DB.prepare('SELECT s.*, (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name, sc.name AS school_name, sc.bank_name, sc.bank_account, sc.payment_instructions_bm, sc.payment_instructions_en FROM students s JOIN schools sc ON sc.id = s.school_id WHERE s.id = ?')
+  const student = await c.env.DB.prepare('SELECT s.*, (SELECT cl.name FROM classes cl WHERE cl.id = s.class_id) AS class_name, sc.name AS school_name, sc.phone AS school_phone, sc.email AS school_email FROM students s JOIN schools sc ON sc.id = s.school_id WHERE s.id = ?')
     .bind(studentId)
     .first();
-  const invoices = await c.env.DB.prepare('SELECT * FROM invoices WHERE student_id = ? ORDER BY issue_date DESC')
-    .bind(studentId)
-    .all();
-  const payments = await c.env.DB.prepare(
-    `SELECT p.*, r.number AS receipt_number, r.id AS receipt_id FROM payments p LEFT JOIN receipts r ON r.id = p.receipt_id
-     WHERE p.student_id = ? ORDER BY p.paid_at DESC`,
-  )
-    .bind(studentId)
-    .all();
-  const balance = await studentBalance(c.env, studentId);
-  return json({ student: stripIc(student), invoices: invoices.results, payments: payments.results, balance });
+  return json({ student: stripIc(student) });
 });
 
 records.get('/portal/applications', requireRoles('parent'), async (c) => {
@@ -967,42 +751,6 @@ records.get('/portal/applications', requireRoles('parent'), async (c) => {
     .bind(auth.user.email)
     .all();
   return json({ applications: results });
-});
-
-records.get('/portal/receipts/:id/pdf', requireRoles('parent'), async (c) => {
-  const auth = c.get('auth');
-  const receipt = await c.env.DB.prepare(
-    `SELECT r.* FROM receipts r JOIN payments p ON p.id = r.payment_id JOIN parent_students ps ON ps.student_id = p.student_id
-     WHERE r.id = ? AND ps.parent_id = ?`,
-  )
-    .bind(c.req.param('id'), auth.parent?.id || '')
-    .first();
-  if (!receipt) return bad('Resit tidak dijumpai. / Receipt not found.', 404);
-  const payment = await c.env.DB.prepare('SELECT * FROM payments WHERE id = ?').bind(receipt.payment_id).first();
-  const student = await c.env.DB.prepare('SELECT * FROM students WHERE id = ?').bind(payment.student_id).first();
-  const school = await c.env.DB.prepare('SELECT * FROM schools WHERE id = ?').bind(receipt.school_id).first();
-  const allocations = await c.env.DB.prepare(
-    `SELECT pa.amount_cents, i.number, i.type, i.period, i.due_date FROM payment_allocations pa
-     JOIN invoices i ON i.id = pa.invoice_id WHERE pa.payment_id = ?`,
-  )
-    .bind(payment.id)
-    .all();
-  const bytes = buildReceiptPdf({
-    school,
-    receipt,
-    payment,
-    student,
-    parent: auth.parent,
-    allocations: allocations.results,
-    cancelled: receipt.status === 'cancelled',
-  });
-  return new Response(bytes, {
-    headers: {
-      'content-type': 'application/pdf',
-      'content-disposition': `inline; filename="${receipt.number.replace(/\//g, '-')}.pdf"`,
-      'cache-control': 'no-store',
-    },
-  });
 });
 
 records.patch('/portal/contact', requireRoles('parent'), async (c) => {

@@ -19,54 +19,16 @@ const SCHOOL_FIELDS = [
   'phone',
   'email',
   'logo_url',
-  'monthly_due_day',
-  'reg_gen_month',
-  'reg_gen_day',
-  'reg_due_month',
-  'reg_due_day',
-  'monthly_fee_cents',
-  'registration_fee_cents',
-  'bank_name',
-  'bank_account',
-  'payment_instructions_bm',
-  'payment_instructions_en',
-  'invoice_prefix',
-  'receipt_prefix',
   'status',
 ];
 
-const FEE_REQUIRED =
-  'Yuran bulanan lalai dan yuran pendaftaran diperlukan (RM, dua tempat perpuluhan). / Default monthly fee and registration fee amount are required (RM, two decimals).';
-
-/** Fields a School Admin may change in the school profile (CR-PR 2026-11-14 CR-3); fees, schedule and payment details stay editable. */
+/** Fields a School Admin may change in the school profile (CR-PR 2026-11-14 CR-3). */
 const ADMIN_LOCKED = ['name', 'short_name', 'category', 'state', 'status', 'slug'];
 
-/** Whole number in [min, max], else null. */
-function intIn(value, min, max) {
-  const n = Number(value);
-  return Number.isInteger(n) && n >= min && n <= max ? n : null;
-}
-
-/** Validates school schedule and contact values; returns a bilingual message or null. */
+/** Validates school contact values; returns a bilingual message or null. */
 function schoolProblem(v) {
-  if (v.monthly_due_day !== undefined && intIn(v.monthly_due_day, 1, 28) === null) {
-    return 'Hari akhir bayaran bulanan mesti antara 1 dan 28. / Monthly due day must be between 1 and 28.';
-  }
-  for (const k of ['reg_gen_month', 'reg_due_month']) {
-    if (v[k] !== undefined && intIn(v[k], 1, 12) === null) return 'Bulan mesti antara 1 dan 12. / Month must be between 1 and 12.';
-  }
-  for (const k of ['reg_gen_day', 'reg_due_day']) {
-    if (v[k] !== undefined && intIn(v[k], 1, 31) === null) return 'Hari mesti antara 1 dan 31. / Day must be between 1 and 31.';
-  }
   if (v.email && !EMAIL_RE.test(String(v.email).trim())) return 'E-mel madrasah tidak sah. / Madrasah email is invalid.';
   return null;
-}
-
-/** A required fee in sen: a whole number from 0 to RM 1,000,000.00, else null. */
-function feeCents(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const n = Number(value);
-  return Number.isInteger(n) && n >= 0 && n <= 100000000 ? n : null;
 }
 
 tenants.get('/schools', async (c) => {
@@ -101,21 +63,10 @@ tenants.post('/schools', requireRoles('super_admin'), async (c) => {
   if (body.adminPassword && String(body.adminPassword).length < 8) {
     return bad('Kata laluan Pentadbir Madrasah mestilah sekurang-kurangnya 8 aksara. / Madrasah Admin password must be at least 8 characters.', 400, { code: 'password_rule' });
   }
-  const schedule = {
-    monthly_due_day: body.monthlyDueDay ?? 7,
-    reg_gen_month: body.regGenMonth ?? 1,
-    reg_gen_day: body.regGenDay ?? 1,
-    reg_due_month: body.regDueMonth ?? 1,
-    reg_due_day: body.regDueDay ?? 31,
-    email: body.email,
-  };
-  const problem = schoolProblem(schedule);
+  const problem = schoolProblem({ email: body.email });
   if (problem) return bad(problem, 400, { code: 'invalid_school' });
   const sameName = await c.env.DB.prepare('SELECT id FROM schools WHERE lower(name) = lower(?)').bind(body.name).first();
   if (sameName) return bad('Madrasah dengan nama ini sudah wujud. / A madrasah with this name already exists.', 409, { code: 'school_exists' });
-  const monthlyFee = feeCents(body.monthlyFeeCents);
-  const registrationFee = feeCents(body.registrationFeeCents);
-  if (monthlyFee === null || registrationFee === null) return bad(FEE_REQUIRED, 400, { code: 'fees_required' });
   const schoolId = id('sch');
   const now = nowIso();
   const baseSlug = slugify(body.name);
@@ -124,10 +75,8 @@ tenants.post('/schools', requireRoles('super_admin'), async (c) => {
   while (await c.env.DB.prepare('SELECT id FROM schools WHERE slug = ?').bind(slug).first()) slug = `${baseSlug}-${++n}`;
   await c.env.DB.prepare(
     `INSERT INTO schools (id, name, short_name, slug, category, state, address, phone, email, logo_url,
-      monthly_due_day, reg_gen_month, reg_gen_day, reg_due_month, reg_due_day,
-      monthly_fee_cents, registration_fee_cents, bank_name, bank_account,
-      payment_instructions_bm, payment_instructions_en, invoice_prefix, receipt_prefix, status, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      status, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
   )
     .bind(
       schoolId,
@@ -140,19 +89,6 @@ tenants.post('/schools', requireRoles('super_admin'), async (c) => {
       body.phone || '',
       body.email || '',
       body.logoUrl || '',
-      Number(schedule.monthly_due_day),
-      Number(schedule.reg_gen_month),
-      Number(schedule.reg_gen_day),
-      Number(schedule.reg_due_month),
-      Number(schedule.reg_due_day),
-      monthlyFee,
-      registrationFee,
-      body.bankName || '',
-      body.bankAccount || '',
-      body.paymentInstructionsBm || 'Sila buat pindahan bank ke akaun madrasah dan muat naik bukti pembayaran di portal.',
-      body.paymentInstructionsEn || 'Please bank transfer to the madrasah account and upload proof of payment in the portal.',
-      body.invoicePrefix || 'INV',
-      body.receiptPrefix || 'RCP',
       'active',
       now,
     )
@@ -202,13 +138,6 @@ tenants.patch('/schools/:id', async (c) => {
     updates[f] = typeof body[f] === 'number' ? body[f] : String(body[f]);
   }
   if (!Object.keys(updates).length) return bad('Tiada perubahan. / Nothing to update.');
-  // Fees are required money values; a change applies only to invoices created afterwards.
-  for (const f of ['monthly_fee_cents', 'registration_fee_cents']) {
-    if (updates[f] === undefined) continue;
-    const v = feeCents(updates[f]);
-    if (v === null) return bad(FEE_REQUIRED, 400, { code: 'fees_required' });
-    updates[f] = v;
-  }
   if (updates.name !== undefined) {
     updates.name = updates.name.trim();
     if (!updates.name) return bad('Nama madrasah diperlukan. / Madrasah name is required.');
@@ -219,9 +148,6 @@ tenants.patch('/schools/:id', async (c) => {
   if (updates.status !== undefined && !['active', 'suspended'].includes(updates.status)) return bad('Status tidak sah. / Invalid status.');
   const problem = schoolProblem(updates);
   if (problem) return bad(problem, 400, { code: 'invalid_school' });
-  for (const k of ['monthly_due_day', 'reg_gen_month', 'reg_gen_day', 'reg_due_month', 'reg_due_day']) {
-    if (updates[k] !== undefined) updates[k] = Number(updates[k]);
-  }
   const sets = Object.keys(updates).map((k) => `${k} = ?`).join(', ');
   await c.env.DB.prepare(`UPDATE schools SET ${sets}, updated_at = ? WHERE id = ?`)
     .bind(...Object.values(updates), nowIso(), idParam)
@@ -314,7 +240,7 @@ tenants.post('/users', requireRoles('school_admin'), async (c) => {
   const body = await readJson(c);
   const role = body.role;
   // Only a Super Admin creates another Super Admin (CR-PR 2026-11-17 CR-3); that role has no madrasah.
-  const allowedRoles = auth.isSuper ? ['super_admin', 'school_admin', 'bursar', 'teacher', 'parent'] : ['bursar', 'teacher', 'parent'];
+  const allowedRoles = auth.isSuper ? ['super_admin', 'school_admin', 'teacher', 'parent'] : ['teacher', 'parent'];
   if (!allowedRoles.includes(role)) return bad('Peranan tidak dibenarkan. / Role not permitted.', 403);
   const isSuperRole = role === 'super_admin';
   const schoolId = isSuperRole ? null : auth.isSuper ? body.schoolId || auth.activeSchool : auth.activeSchool;

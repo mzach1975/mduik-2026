@@ -22,13 +22,8 @@ const LABELS = {
   'registration-list': 'reports.registrationList',
   'student-records': 'reports.studentRecords',
   'teacher-records': 'reports.teacherRecords',
-  'fee-collection': 'reports.feeCollection',
-  'arrears-aging': 'reports.arrearsAging',
-  'receipt-register': 'reports.receiptRegister',
-  'refund-log': 'reports.refundLog',
   'teacher-assignments': 'reports.teacherAssignments',
   'audit-log': 'reports.auditLog',
-  'write-off-report': 'reports.writeOffReport',
   'state-consolidated': 'reports.stateConsolidated',
 };
 

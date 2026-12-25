@@ -22,7 +22,6 @@ const TYPES = [
   { id: 'students', label: 'imports.students' },
   { id: 'parents', label: 'imports.parents' },
   { id: 'teachers', label: 'imports.teachers' },
-  { id: 'opening-balances', label: 'imports.openingBalances' },
 ];
 
 export default function Imports() {
@@ -130,7 +129,7 @@ export default function Imports() {
             empty={t('imports.noBatches')}
             columns={[
               { key: 'created_at', label: t('common.date'), render: (r) => date(r.created_at) },
-              { key: 'type', label: t('imports.type'), render: (r) => <Badge tone="teal">{t(`imports.${r.type === 'opening-balances' ? 'openingBalances' : r.type}`)}</Badge> },
+              { key: 'type', label: t('imports.type'), render: (r) => <Badge tone="teal">{t(`imports.${r.type}`)}</Badge> },
               { key: 'filename', label: t('imports.chooseFile') },
               { key: 'total_rows', label: t('imports.totalRows'), align: 'right' },
               { key: 'ok_rows', label: t('imports.validRows'), align: 'right', render: (r) => <span className="text-green">{r.ok_rows}</span> },

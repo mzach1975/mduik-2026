@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-MDUIK School Administration System: a multi-tenant system for admissions, records, finance and a parent portal. It runs on Cloudflare Workers with D1 and R2, and the frontend is React 19 + Vite. Production: https://mduik.org (also https://mduik.mohdzakaria.workers.dev; D1 database `mduik-db`).
+MDUIK School Administration System: a multi-tenant system for admissions, records and a parent portal (school fees and the Bursar role were removed on 2026-12-25). It runs on Cloudflare Workers with D1 and R2, and the frontend is React 19 + Vite. Production: https://mduik.org (also https://mduik.mohdzakaria.workers.dev; D1 database `mduik-db`).
 
 **At the start of every new session, read `CODE.md`** for the architecture, data model, data flows and business rules before changing code. Keep it up to date when the schema, a flow or a rule changes.
 
@@ -23,7 +23,7 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - `worker/src/lib/xlsx.js`: dependency-free `.xlsx` writer (`toXlsx`, `XLSX_TYPE`) for every Excel export
 - `worker/src/lib/migrate.js`: runtime migrations (run once per isolate before each `/api/*` request), including `migrateCr20261109`
 - `worker/src/lib/students.js`: student registration date / class / placement rules (CR-PR 2026-11-18)
-- `worker/src/lib/finance.js`: invoices, payments, credit, receipts, `ADJUSTED_RATE_SQL` / `studentMonthlyRate`
+- `worker/src/lib/maintenance.js`: `nextNumber` (application references), `runDaily`, `purgeAuditLogs`, `flagRetentionRecords`
 - `src/pages/*`: React pages. `src/components/ParentPicker.jsx` is the shared IC search and duplicate UI (`kind="parent"|"teacher"`). `src/pages/auth/ForcePassword.jsx` is the forced first-password screen.
 - `src/locales/{bm,en}.js`: all UI text (BM is the default; add every key to both files)
 - `tests/`: the Worker runs against an in-memory SQLite D1 shim (`tests/helpers.mjs`); `tests/fixtures/schema-v1.sql` is the pre-migration schema. `parents.test.mjs` (parent spec) and `cr-2026-11-09.test.mjs` (CR tests) cover all 18 CR test cases.
@@ -44,11 +44,10 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - Parent records and logins are created or linked only by School Admin (registration of an accepted applicant, Add parent, Users, import). The public form creates neither.
 - IC match → use the existing parent. New IC with an email/phone match (any parent or teacher) → 409 `duplicate_contact`; the admin chooses "Use existing" (same kind only) or `createAnyway` with a reason of at least 5 characters. Applies to registration, `POST /parents`, `POST /teachers`, `POST /users` (role parent/teacher) and CSV import (`duplicateAction` on confirm).
 - School Admin edits a parent only if the parent has a child at their school. Delete/deactivate is Super Admin only, enforced server-side.
-- Portal: one card per child (school name, balance, credit, next payment, open invoices); the total is the sum of school balances.
-- Credit is per school and never pays another school's invoices. Multi-school transfers are recorded per school by each Bursar with the same bank reference.
+- Portal: one card per child (name, madrasah, class, placement, status) across madrasahs.
 
 ## Business rules: CR 2026-11-09
-- No fee plans and no class anywhere. Fees are `schools.monthly_fee_cents` / `registration_fee_cents`: required on school create, editable by School Admin and Super Admin (audited), and changes apply only to invoices created afterwards. Monthly rate = latest approved `fee_adjustments` rate, else the school default.
+- No fee plans (all school fees were later removed, see "Finance removed").
 - "IC / Passport No." (IC, passport, birth certificate or MyKid) is mandatory for students, parents and teachers. `normalizeIc` = uppercase, spaces and hyphens removed; `validIc` = 5–20 letters/digits; mask `********1234`. Hash is unique on parents and teachers; a student match only warns (409 `student_ic_exists`, then `allowDuplicateIc: true`).
 - Add student: no parent section, class, phone, email or fee. Student page shows parents read only; links are made and removed on the Parents page ("Link child" for own-school students; "Remove link" asks again when it is the student's last parent: `confirmLastLink`).
 - Teachers: one record and one login per person; schools are rows in `teacher_schools`. An IC match adds a membership. A login is always created.
@@ -63,10 +62,10 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - Interviews: one or more interviewers (max 10); completed when all have scored. Checklist of 8 items (sections 7 and 8), each with a tick and a remark.
 
 ## Business rules: CR-PR 2026-11-14 (`document/CR-PR-14112026.md`)
-- PR-1: school create/update validate due day (1–28), months (1–12), days (1–31), school and admin email, admin password (≥ 8) and a unique name (409 `school_exists`). `app.onError` maps SQLite UNIQUE/CHECK/NOT NULL/FK errors to a bilingual 4xx naming the field; only other errors give "System error" (`code: system_error`).
+- PR-1: school create/update validate school and admin email (the due-day/month checks went with the fees on 2026-12-25), admin password (≥ 8) and a unique name (409 `school_exists`). `app.onError` maps SQLite UNIQUE/CHECK/NOT NULL/FK errors to a bilingual 4xx naming the field; only other errors give "System error" (`code: system_error`).
 - PR-2: `findTeacherByIc` falls back to the teacher's login (`users.ic_hash`) and backfills `teachers.ic_hash/ic_enc/ic_masked`; the match is shown and "Add to school" adds a membership.
 - CR-1: Super Admin edits school name and category (Schools page). CR-2: the Schools modal closes only via Cancel/X (`Modal persistent`).
-- CR-3: School Admin cannot change name, short name, category, state or status (`ADMIN_LOCKED`, read-only in Settings); fees, schedule and payment details stay editable (assumption). School Admin / Super Admin can change their own login email in Account settings with the current password.
+- CR-3: School Admin cannot change name, short name, category, state or status (`ADMIN_LOCKED`, read-only in Settings). School Admin / Super Admin can change their own login email in Account settings with the current password.
 - CR-4: interview location is a dropdown of active schools (default: this school). CR-5: "Add user" shown to Super Admin only. CR-6/7: "Teacher"/"Guru" → "Asatizah" in both locales and server messages; teacher IC label "Asatizah MyKad / Passport No.". Role keys and routes stay `teacher`.
 
 ## Business rules: CR-PR 2026-11-17 (`document/CR-PR-17112026.md`)
@@ -78,12 +77,12 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 ## Business rules: CR-PR 2026-11-18 (`document/CR-PR-18112026.md`)
 - CR-1: student `registration_date` (default today, not in the future, editable, audited; existing rows backfilled from `created_at`).
 - CR-2: Settings → Classes tab (School Admin CRUD): name (unique per madrasah) + description + active/inactive. A class with students cannot be deleted (409 `class_in_use`); deactivate instead.
-- CR-3/4: `students.class_id` required on Add student, registration and import (active class only); editable on the student page; class changes audited with before/after class names. Column is `class_id` because `migrateCr20261109` drops `class_name`. Class has no fee effect.
+- CR-3/4: `students.class_id` required on Add student, registration and import (active class only); editable on the student page; class changes audited with before/after class names. Column is `class_id` because `migrateCr20261109` drops `class_name`.
 - CR-5: `placement` `boarding|day|temp_boarding` (Asrama / Harian / Asrama Sementara), required on create, editable. Import accepts the key or the BM/EN label.
 - `document/CR-PR-18112026.txt` is a different CR (remove login page, demo data, new Super Admin) and is not implemented.
 
 ## Business rules: CR-PR 2026-11-20 (`document/CR-PR-20112026.md`)
-- PR-1: reports for Super Admin cover all madrasahs (`school_id IS COALESCE(?, school_id)`) with a "Madrasah" column, or one madrasah via `?school=<id>` (picker on Reports). School Admin/Bursar stay on their active madrasah.
+- PR-1: reports for Super Admin cover all madrasahs (`school_id IS COALESCE(?, school_id)`) with a "Madrasah" column, or one madrasah via `?school=<id>` (picker on Reports). School Admin stays on their active madrasah.
 - PR-2: Excel exports (reports, finance exports, ledger) are real `.xlsx` (`lib/xlsx.js`); sheet names are sanitised (no `/`).
 - CR-1/CR-2: Super Admin → Email templates (`/app/email-templates`, `GET/PATCH/DELETE /email-templates/:key`): edit BM/EN subject and body with `{{placeholders}}` (unknown ones rejected, `template_unknown_vars`), switch each email on/off, restore default. Every email is bilingual: subject "BM / EN", body BM then EN. Off = portal notification kept, `email_status = 'disabled'`. Account and password-reset templates are `locked` (always on). Only changed text is stored. Edits audited (`update`/`reset` email_template).
 - CR-3: audit log retention 3 months: `runDaily` → `purgeAuditLogs` deletes older rows (no archive); `retention_config.audit_log` = 3.
@@ -98,12 +97,15 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - CR-2: feedback button next to the language toggle (public header and app topbar, `components/FeedbackButton.jsx`). `POST /public/feedback` (multipart): type `improvement|complaint`, group `parent|asatizah|public` (set from the role for a signed-in parent/asatizah, otherwise chosen), description 10–5000 chars, up to 3 files (image/PDF, 5 MB each, `documents.owner_type = feedback`). Anonymous allowed; anonymous submits need Cloudflare Turnstile (`TURNSTILE_SECRET` secret, `TURNSTILE_SITE_KEY` var, served by `GET /public/feedback/config`; verification is skipped when the secret is unset). Signed-in users skip the captcha. No emails.
 - Super Admin only: `/app/feedback` (`GET /feedback` with summary counts and filters, `GET/PATCH/DELETE /feedback/:id`). Status `active` (default) / `resolved` / `kiv` with a remark; update and delete audited with `school_id` NULL. Delete also removes the files from R2. Not per madrasah; no Excel export.
 
+## Business rules: finance removed (2026-12-25, user request)
+- No fees, invoices, payments, receipts, credit, refunds, write-offs, fee adjustments, reminders, finance reports/emails or `opening-balances` import, and no `bursar` role (`POST /users` with role bursar → 403). Don't re-add them.
+- `migrateRemoveFinance` (marker `migration:remove-finance-2026-12-25`) drops the finance tables and the fee/schedule/bank/prefix columns of `schools` and fee/tracking columns of `students`, deletes bursar roles (a user left with no role is deactivated), the `financial_record` retention row, finance template overrides and invoice/receipt counters. Existing DBs keep `bursar` in the old `user_roles` CHECK (harmless).
+- Parent portal kept: one card per child (name, madrasah, class, placement, status); child page shows student info and madrasah contact.
+
 ## Decisions (CR 2026-11-09)
-- Kept the `monthly_fee_cents` / `registration_fee_cents` column names.
 - Kept the peppered SHA-256 `ic_hash` (no HMAC switch yet).
 - Initial password verified via the stored IC hash (sentinel) rather than a PBKDF2 hash of the IC, to stay within Workers CPU limits on bulk creation.
 - Welcome email shows the email and the masked IC only.
-- Existing non-default student rates were converted to approved adjustments (`adj_cr_*`) by the migration so no student's fee changed.
 - "Last link" warning is about the student losing their last parent.
 
 ## Session log
@@ -114,13 +116,13 @@ MDUIK School Administration System: a multi-tenant system for admissions, record
 - 2026-11-18: implemented CR-PR 2026-11-17 (CR-1..CR-4). 44 tests pass. Committed `a5fca17`.
 - 2026-11-19: implemented CR-PR 2026-11-18 (classes, registration date, class, placement; `migrateCr20261118`). 51 tests pass. Committed `a1d2e62`.
 - 2026-11-20: implemented CR-PR 2026-11-20 (PR-1, PR-2, CR-1..CR-8; `migrateCr20261120`, `bootstrapSuperAdmin`). 57 tests pass. Committed `5ffdc46`, deploy `44705563139` OK. CR-8 done on production: export saved locally to `backups/mduik-db-pre-cr8-2026-11-20.sql` (git-ignored), 1,041 rows and 4 R2 files deleted, Super Admin created via `BOOTSTRAP_ADMIN` (secret deleted afterwards), must change password at first login.
+- 2026-12-25: removed school fees and the Bursar role (backend, `migrateRemoveFinance`, UI, locales, tests). 58 tests pass. Not yet committed/deployed.
 - 2026-11-24: implemented CR-PR 2026-11-21 (CR-1 uppercase names, CR-2 feedback; `migrateCr20261121`). 62 tests pass. Committed `4466c91`, deploy `45347443498` OK. Turnstile site key in wrangler.toml, `TURNSTILE_SECRET` set.
 
 ## Next steps
 1. Download the `d1-backup-4a872d8…` artifact from run `42566803089` and store it permanently (expires after 30 days).
-2. Click through the new UI in a browser (desktop and phone width): add student (IC warning), Parents add/Link child/Remove link, Teachers add by IC, Users with parent/teacher role, registration with student IC, school fees in Schools/Settings, imports, first-login password change, portal cards.
+2. Click through the new UI in a browser (desktop and phone width): add student (IC warning), Parents add/Link child/Remove link, Teachers add by IC, Users with parent/teacher role, registration with student IC, Schools/Settings (no fee fields), imports, first-login password change, portal cards.
 3. Update the School Admin manual to draft v0.2 with new screenshots (the manual is outside the repo).
 4. Backfill IC hashes for parents and teachers created before IC was mandatory (IC search can't find them; old passport ICs were hashed digits-only and won't match).
 5. Welcome emails for large imports may hit the Workers subrequest limit; consider queueing them.
 6. Decide whether to switch `hashIc` to an HMAC with a dedicated secret (needs re-hashing stored ICs).
-7. Optional: warn when the same bank reference is recorded twice within one school.

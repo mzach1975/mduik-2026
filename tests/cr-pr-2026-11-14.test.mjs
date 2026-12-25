@@ -8,9 +8,6 @@ import { hashIc, hashPassword } from '../worker/src/lib/auth.js';
 const newSchool = (over = {}) => ({
   name: 'Maahad Baru',
   category: 'tahfiz',
-  monthlyFeeCents: 10000,
-  registrationFeeCents: 20000,
-  monthlyDueDay: 7,
   adminName: 'Admin Baru',
   adminEmail: 'baru@test.my',
   ...over,
@@ -19,13 +16,10 @@ const newSchool = (over = {}) => ({
 test('PR-1: invalid school input returns a meaningful 4xx, never a system error', async () => {
   const t = await setup();
   for (const [over, status, pattern] of [
-    [{ monthlyDueDay: 30 }, 400, /Monthly due day must be between 1 and 28/],
-    [{ monthlyDueDay: 0 }, 400, /Monthly due day/],
     [{ adminEmail: 'not-an-email' }, 400, /Madrasah Admin email is invalid/],
     [{ adminPassword: 'short' }, 400, /at least 8 characters/],
     [{ email: 'bad@' }, 400, /Madrasah email is invalid/],
     [{ name: 'Sekolah A' }, 409, /already exists/],
-    [{ regDueMonth: 13 }, 400, /Month must be between 1 and 12/],
   ]) {
     const r = await t.call('super', 'POST', '/schools', newSchool(over));
     assert.equal(r.status, status, JSON.stringify(over));
@@ -33,14 +27,6 @@ test('PR-1: invalid school input returns a meaningful 4xx, never a system error'
   }
   const ok = await t.call('super', 'POST', '/schools', newSchool());
   assert.equal(ok.status, 201);
-  assert.equal(ok.data.school.monthly_due_day, 7);
-});
-
-test('PR-1: school updates validate schedule values', async () => {
-  const t = await setup();
-  const r = await t.call('super', 'PATCH', '/schools/sch_a', { reg_due_day: 0 });
-  assert.equal(r.status, 400);
-  assert.match(r.data.error, /Day must be between 1 and 31/);
 });
 
 test('CR-1: Super Admin updates school name and category', async () => {

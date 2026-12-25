@@ -86,8 +86,8 @@ export default function Notifications() {
               <div className="notificationlist">
                 {items.map((n) => (
                   <article className={`notification ${n.read_at ? '' : 'notification--unread'}`.trim()} key={n.id}>
-                    <span className={`notification__icon notification__icon--${n.type?.includes('payment') ? 'green' : n.type?.includes('invoice') ? 'amber' : 'teal'}`}>
-                      <Icon name={n.type?.includes('payment') ? 'payment' : n.type?.includes('invoice') ? 'invoice' : n.type?.includes('application') ? 'file' : 'bell'} size={18} />
+                    <span className={`notification__icon notification__icon--teal`}>
+                      <Icon name={n.type?.includes('application') ? 'file' : 'bell'} size={18} />
                     </span>
                     <div className="notification__body">
                       <div className="notification__head">

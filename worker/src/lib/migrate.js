@@ -132,6 +132,7 @@ async function migrate(env) {
   await migrateCr20261118(db);
   await migrateCr20261120(db);
   await migrateCr20261121(db);
+  await migrateRemoveFinance(db);
   await bootstrapSuperAdmin(env);
 }
 
@@ -229,6 +230,59 @@ async function migrateCr20261121(db) {
   ]);
 }
 
+/** Finance tables dropped by migrateRemoveFinance (children before parents). */
+const FINANCE_TABLES = ['payment_allocations', 'invoice_lines', 'reminders', 'receipts', 'refunds', 'write_offs', 'credits', 'payments', 'invoices', 'fee_adjustments'];
+const FINANCE_SCHOOL_COLUMNS = ['monthly_due_day', 'reg_gen_month', 'reg_gen_day', 'reg_due_month', 'reg_due_day', 'monthly_fee_cents', 'registration_fee_cents', 'bank_name', 'bank_account', 'payment_instructions_bm', 'payment_instructions_en', 'invoice_prefix', 'receipt_prefix'];
+const FINANCE_STUDENT_COLUMNS = ['monthly_fee_cents', 'monthly_tracking', 'tracking_start', 'reminders_enabled'];
+const FINANCE_TEMPLATES = ['arrears_registration', 'invoice_monthly', 'invoice_registration', 'payment_received', 'arrears_reminder_1', 'arrears_reminder_2', 'arrears_review', 'formal_notice', 'refund_approved', 'fee_adjustment', 'tracking_on', 'tracking_off'];
+
+/**
+ * 2026-12-25: school fees and the Bursar role removed. Once (marker): finance
+ * rows, fee columns and bursar roles are copied into migration_backups, then
+ * the finance tables and columns are dropped, bursar roles deleted (a user left
+ * with no role is deactivated), and finance retention, template overrides and
+ * invoice/receipt counters removed. The `bursar` value stays in the old
+ * user_roles CHECK on existing databases (harmless; never written).
+ */
+async function migrateRemoveFinance(db) {
+  const M = 'remove-finance-2026-12-25';
+  const marker = `migration:${M}`;
+  if (await db.prepare('SELECT 1 AS ok FROM settings WHERE key = ?').bind(marker).first()) return;
+  const backupRows = async (table, where = '1 = 1') => {
+    const cols = [...(await columns(db, table))];
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO migration_backups (id, migration, table_name, row_id, data_json, created_at)
+         SELECT 'bk_fin_' || ? || '_' || id, ?, ?, id, json_object(${cols.map((c) => `'${c}', ${c}`).join(', ')}), ${NOW_SQL} FROM ${table} WHERE ${where}`,
+      )
+      .bind(table, M, table)
+      .run();
+  };
+  for (const table of FINANCE_TABLES) {
+    if (await tableExists(db, table)) await backupRows(table);
+  }
+  await backupRows('user_roles', "role = 'bursar'");
+  await db.batch([
+    db.prepare('PRAGMA defer_foreign_keys = ON'),
+    ...FINANCE_TABLES.map((t) => db.prepare(`DROP TABLE IF EXISTS ${t}`)),
+  ]);
+  await backupAndDropColumns(db, M, 'schools', FINANCE_SCHOOL_COLUMNS, 'bk_fin_sch_');
+  await backupAndDropColumns(db, M, 'students', FINANCE_STUDENT_COLUMNS, 'bk_fin_std_');
+  await db.batch([
+    db.prepare("DELETE FROM user_roles WHERE role = 'bursar'"),
+    db.prepare(
+      `UPDATE users SET status = 'inactive' WHERE status = 'active' AND parent_id IS NULL
+         AND id IN (SELECT json_extract(data_json, '$.user_id') FROM migration_backups WHERE migration = ? AND table_name = 'user_roles')
+         AND NOT EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = users.id)
+         AND NOT EXISTS (SELECT 1 FROM teachers t WHERE t.user_id = users.id)`,
+    ).bind(M),
+    db.prepare("DELETE FROM retention_config WHERE data_type = 'financial_record'"),
+    db.prepare(`DELETE FROM email_templates WHERE key IN (${FINANCE_TEMPLATES.map(() => '?').join(',')})`).bind(...FINANCE_TEMPLATES),
+    db.prepare("DELETE FROM counters WHERE name LIKE 'invoice:%' OR name LIKE 'receipt:%'"),
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, 'done')").bind(marker),
+  ]);
+}
+
 /** CR-PR 2026-11-20 CR-3: audit entries older than this are deleted by the daily job. */
 export const AUDIT_RETENTION_MONTHS = 3;
 
@@ -280,9 +334,9 @@ async function migrateCr20261109(db) {
   await backfillPhoneNorm(db, 'teachers');
 
   // Keep each student's current rate: a rate that differs from the school
-  // default (from a fee plan or set by hand) becomes an approved adjustment,
-  // because monthly invoices now use the adjusted rate or the school default.
-  await db
+  // default (from a fee plan or set by hand) becomes an approved adjustment.
+  // Skipped on databases created after finance was removed (2026-12-25).
+  if ((await tableExists(db, 'fee_adjustments')) && (await columns(db, 'students')).has('monthly_fee_cents')) await db
     .prepare(
       `INSERT OR IGNORE INTO fee_adjustments (id, school_id, student_id, old_rate_cents, new_rate_cents, reason, status, effective_date, created_at)
        SELECT 'adj_cr_' || s.id, s.school_id, s.id, sc.monthly_fee_cents, s.monthly_fee_cents,

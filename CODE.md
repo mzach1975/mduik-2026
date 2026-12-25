@@ -6,17 +6,16 @@ Reference for new sessions. `CLAUDE.md` covers commands, conventions and session
 A multi-tenant administration system for Islamic schools (categories `tahfiz` and `islamic_studies`) under MDUIK. Each school is a tenant. It covers:
 - public applications, admissions, interviews and decisions
 - student, parent and teacher records
-- fees: invoices, payments, receipts, credit, refunds, write-offs, fee adjustments, reminders
 - a parent portal across schools
 - reports, audit, imports, data retention, notifications and announcements
 
-The UI is bilingual: BM is the default and English the second language. Money is stored as integer sen (`*_cents`).
+The UI is bilingual: BM is the default and English the second language. School fees and the Bursar role were removed on 2026-12-25 (no finance anywhere).
 
 ## 2. Architecture
 ```
 Browser (React 19 SPA, Vite, react-router)  --fetch /api/* (cookie)-->  Cloudflare Worker (Hono)
    dist/ served by Workers Assets (SPA fallback)                         ├─ D1 (SQLite) binding DB = mduik-db
-                                                                         ├─ R2 binding BUCKET = mduik-docs (documents, proofs, backups)
+                                                                         ├─ R2 binding BUCKET = mduik-docs (documents, feedback files, backups)
                                                                          ├─ send_email binding EMAIL (Cloudflare Email Service, domain mduik.org)
                                                                          └─ Cron 0 18 * * * UTC (02:00 MYT) → scheduled()
 ```
@@ -29,8 +28,8 @@ Browser (React 19 SPA, Vite, react-router)  --fetch /api/* (cookie)-->  Cloudfla
   - `/api/auth`
   - `/api/public` (no auth)
   - `/api/reports`
-  - everything else mounted at `/api`: dashboard, tenants, admissions, records, finance, admin
-- **`scheduled()`:** `ensureSchema`, then `runDaily` (finance), then `lapseOffers` (admissions).
+  - everything else mounted at `/api`: dashboard, tenants, admissions, records, admin
+- **`scheduled()`:** `ensureSchema`, then `runDaily` (retention flagging on day 1, audit purge), then `lapseOffers` (admissions).
 - **Errors:** the JSON body is `{ error: 'BM. / EN.', code?, ...extra }` via `bad()`. `onError` maps SQLite constraint errors to a 4xx naming the field (`duplicate`, `invalid_value`, `required`, `invalid_reference`); anything else is 500 `system_error`.
 - **Environment:**
   - Secrets: `JWT_SECRET`, `IC_KEY` (AES), `IC_PEPPER` (IC hash), `ALLOWED_ORIGINS`, `MAIL_FROM` (sender, `no_reply@mduik.org`; the code falls back to the same address).
@@ -47,13 +46,13 @@ Browser (React 19 SPA, Vite, react-router)  --fetch /api/* (cookie)-->  Cloudfla
 | `parents.js` | `planParent` → `commitParent`, `findParentByIc`, `parentInSchool`, `linkParentToStudent`, `registerParent`, `ensureParentLogin`, `publicParent` |
 | `teachers.js` | `planTeacher` → `commitTeacher`, `addMembership`, `registerTeacher`, `teacherSchools`, `publicTeacher` |
 | `students.js` | CR-PR 2026-11-18 student fields: `PLACEMENTS`, `placementKey` (BM/EN labels → key), `registrationDateError`, `activeClass`/`activeClassByName`, `newStudentFields` (date default today, class and placement required) |
-| `finance.js` | numbering, invoice creation and status, credit application, payment allocation, receipt reversal, balances and aging, monthly and registration generation, reminders, `runDaily`, retention flagging |
+| `maintenance.js` | `nextNumber` (application references via `counters`), `runDaily`, `purgeAuditLogs`, `flagRetentionRecords` |
 | `notify.js` | `notify` (inserts a `notifications` row, then emails if a recipient exists and the template is on; `template` + `vars` render the global template), `notifyRoles`, `notifyParentsOfStudent` |
-| `templates.js` | global email templates: `TEMPLATES` defaults (key, name, vars, `locked`, BM/EN subject/body), `getTemplate` (default + `email_templates` override), `renderTemplate` (subject "BM / EN", body BM then EN), `fill`, `unknownVars`, `rm` |
+| `templates.js` | global email templates: `TEMPLATES` defaults (key, name, vars, `locked`, BM/EN subject/body), `getTemplate` (default + `email_templates` override), `renderTemplate` (subject "BM / EN", body BM then EN), `fill`, `unknownVars` |
 | `xlsx.js` | `toXlsx(rows, columns, title)`: one-sheet `.xlsx` (stored zip, inline strings, bold header), `sheetName`, `XLSX_TYPE` |
 | `audit.js` | `audit(c, action, entity, id, {before, after})`, `auditView` |
-| `pdf.js` | receipt and statement PDFs |
-| `migrate.js` | `ensureSchema`: adds columns and indexes on existing databases; `migrateCr20261109` (one-off, guarded by a marker); `migrateCr20261118`; `migrateCr20261120` (email_templates, audit retention 3 months, clears finished migrations' backups); `bootstrapSuperAdmin` (`BOOTSTRAP_ADMIN` secret) |
+| `pdf.js` | report PDFs (`buildReportPdf`) |
+| `migrate.js` | `ensureSchema`: adds columns and indexes on existing databases; `migrateCr20261109` (one-off, guarded by a marker); `migrateCr20261118`; `migrateCr20261120` (email_templates, audit retention 3 months, clears finished migrations' backups); `migrateRemoveFinance` (2026-12-25, marker); `bootstrapSuperAdmin` (`BOOTSTRAP_ADMIN` secret) |
 
 ### Frontend (`src/`)
 - **App shell:**
@@ -82,8 +81,7 @@ Browser (React 19 SPA, Vite, react-router)  --fetch /api/* (cookie)-->  Cloudfla
 | Role | Scope | Can do |
 |---|---|---|
 | `super_admin` | all schools (`user_roles.school_id` NULL) | everything; creates schools and other Super Admins (`POST /users`, typed password ≥ 8); the only role that can delete or deactivate a parent; must pick an active school for school pages |
-| `school_admin` | one school | everything in their school (`can` = `*`): records, admissions, approvals, users, imports, retention, settings, fees |
-| `bursar` | one school | finance read/write, request and approve refunds (not their own), request adjustments, read records and reports |
+| `school_admin` | one school | everything in their school (`can` = `*`): records, admissions, approvals, users, imports, retention, settings |
 | `teacher` | one or more schools | admissions read, view and score the interviews they are assigned to |
 | `parent` | linked children's schools | portal only |
 
@@ -93,14 +91,12 @@ Browser (React 19 SPA, Vite, react-router)  --fetch /api/* (cookie)-->  Cloudfla
 - Suspended schools: their roles are ignored, and a user whose only schools are suspended cannot log in.
 
 ## 4. Data model (D1, `schema.sql`)
-IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`, `app`, `inv`, `pay`, `pal`, `crd`, `rct`, `rem`, `aud`, `adj`, and so on. Timestamps are ISO strings. Months are `YYYY-MM`.
+IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`, `app`, `aud`, and so on. Timestamps are ISO strings. Months are `YYYY-MM`.
 
 **Tenancy and identity**
 - `schools`:
   - Basic details: category, state, contact.
-  - **Fees:** `monthly_fee_cents`, `registration_fee_cents`.
-  - Schedule: `monthly_due_day` (1–28) and registration generation/due dates (`reg_gen_month/day`, `reg_due_month/day`).
-  - Bank and payment instructions (BM/EN), invoice and receipt prefixes, status.
+  - status (`active|suspended`). No fee, schedule, bank or prefix columns (dropped 2026-12-25).
 - `users`:
   - Login fields: `email` (unique), `ic_hash` (unique), `ic_enc`, `ic_masked`.
   - `password_hash`: PBKDF2, or the sentinel `idhash$initial`.
@@ -112,11 +108,9 @@ IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`
 **People**
 - `students`:
   - Identity: `school_id`, name, IC fields, dob, gender, address, status (`applicant|active|withdrawn|graduated`).
-  - Billing flags: `monthly_tracking` with `tracking_start` (`YYYY-MM`), `reminders_enabled`.
   - `application_id`, `import_batch_id`.
-  - `monthly_fee_cents` is kept for history only. The billing rate comes from adjustments or the school (see §6).
   - CR-PR 2026-11-18: `registration_date` (YYYY-MM-DD, not in the future; existing rows backfilled from `created_at`), `class_id` → `classes`, `placement` (`boarding|day|temp_boarding`, labels Asrama/Harian/Asrama Sementara).
-  - There is no phone, email or fee plan. The class is a label only (no fee effect).
+  - There is no phone, email, fee plan or fee/tracking column.
 - `classes (school_id, name, description, status active|inactive)`: unique on (school, lower(name)) (index in migrate.js).
 - `parents`:
   - Global, one row per person: name, email, phone, `phone_norm`, IC fields, address.
@@ -138,21 +132,7 @@ IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`
 - `scores (interview_id, assessor_id, marks JSON, total)`, one per assessor. `marks.checklist` = `{ itemKey: { checked, remark } }` (§6.8).
 - `decisions (decision, reason, decided_by)`.
 
-**Finance**
-- `invoices`:
-  - `number`, `type monthly|registration|opening|adjustment`, `period` (`YYYY-MM` or `YYYY`), issue and due dates.
-  - Amounts: `amount_cents`, `paid_cents`, `credited_cents`, `waived_cents`.
-  - `status unpaid|partial|paid|waived`.
-  - Unique on (school, student, type, period), which makes generation idempotent. Unique on (school, number).
-- `invoice_lines`.
-- `payments (method cash|bank, bank_ref, paid_at, proof_key, receipt_id, is_recovery)` and `payment_allocations (payment_id, invoice_id, amount)`.
-- `credits (amount, remaining, source overpayment|…, payment_id, refund_id)`: per student and per school.
-- `receipts (number, status issued|cancelled, cancel_reason)`.
-- `refunds (credit_id, amount, reason, status pending|approved|rejected, requested_by, approved_by)`.
-- `write_offs (amount, reason, invoice_ids JSON/text, approved_by, recovered_cents)`.
-- `fee_adjustments (old_rate, new_rate, reason, status pending|approved|rejected, effective_date)`.
-- `reminders (invoice_id, stage, status sent|pending_review|released, due_date)`, unique on (invoice, stage, due_date).
-- `counters (school_id, name, value)`: sequential numbers for invoices, receipts and applications.
+- `counters (school_id, name, value)`: sequential application reference numbers.
 
 **Platform**
 - `notifications (user_id/recipient_email, type, subject, body, channel, read_at, email_status queued|sent|failed|portal_only)`.
@@ -183,7 +163,7 @@ IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`
   - A new password must be at least 8 characters and must not be the user's own IC.
   - A password change revokes the user's other sessions.
 - **Welcome email:** shows the login ID (email plus the masked IC) and never a password.
-- **Unchanged:** admin and bursar logins are created with a typed password, and forgot/reset by email still works.
+- **Unchanged:** admin logins are created with a typed password, and forgot/reset by email still works.
 
 ## 6. Business rules and data flows
 
@@ -215,9 +195,9 @@ IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`
 7. **Register** (School Admin, `accepted` only), in this order:
    1. Student IC: from the application, or `body.studentIc`.
    2. **The parent is planned first**, so a duplicate warning leaves nothing half-written.
-   3. If a student with that IC already exists in this school, it is reused and reactivated. Outstanding arrears trigger a notice to admin and bursar but never block (FR-FIN-26).
-   4. Otherwise a new student is inserted with `status active` and `monthly_tracking 0`.
-   5. The parent is committed and linked, `ensureParentLogin` runs, and the registration invoice is created for the school fee, due on `reg_due_month/day`.
+   3. If a student with that IC already exists in this school, it is reused and reactivated.
+   4. Otherwise a new student is inserted with `status active`.
+   5. The parent is committed and linked, and `ensureParentLogin` runs.
    6. The application moves to `registered`.
 
 ### 6.2 Parents (one record per person)
@@ -259,48 +239,13 @@ IDs are text with a prefix: `sch_`, `u_`/`usr`, `std`, `par`, `tch`, `tsm`, `ps`
 4. Upsert the role at the school, reactivating it if needed.
 5. Send the welcome notification.
 
-### 6.5 Fees and invoices
-- **No fee plans.** Classes have no fee effect.
-- **School fees:** both are required when a school is created (400 `fees_required`). School Admin and Super Admin can edit them (audited). **Changes affect only invoices created afterwards**; issued invoices keep their amount (BR-08).
-- **Monthly rate** for a student = the latest approved `fee_adjustments.new_rate_cents` (`ADJUSTED_RATE_SQL`), otherwise the school's `monthly_fee_cents` at generation time.
-- **Fee adjustment:**
-  - Bursar or School Admin requests it, recording `old_rate` from `studentMonthlyRate`.
-  - School Admin approves (setting `effective_date`) or rejects.
-- **Monthly generation** (`generateMonthlyInvoices`):
-  - Runs on day 1, or manually with `POST /run-monthly`.
-  - Covers active students with `monthly_tracking = 1` whose `tracking_start ≤ month`.
-  - Due date is `monthly_due_day`; one invoice per student per month (idempotent). Parents are notified.
-- **Registration generation:** runs yearly on `reg_gen_month/day`, one invoice per student per year. A single student's invoice can also be created with `POST /students/:id/registration-invoice`.
-- **Invoice status:**
-  - outstanding = amount − paid − credited − waived
-  - `waived` if waived ≥ amount; `paid` if outstanding ≤ 0; `partial` if anything was paid or credited; otherwise `unpaid`.
-- **Credit:** new invoices consume the earliest available credit first. **Credit is per school** and never pays another school's invoices.
+### 6.5 No finance (removed 2026-12-25)
+- There are no fees, invoices, payments, receipts, credit, refunds, write-offs, fee adjustments or reminders, and no `bursar` role. `/invoices`, `/payments` and the other finance routes return 404; the finance reports, email templates and the `opening-balances` import are gone.
+- Madrasah create/edit has no fee, due-day, registration schedule, bank, payment-instruction or prefix fields.
 
-### 6.6 Payments, receipts, refunds, write-offs
-- **Record a payment** (bursar or admin):
-  - Amount from RM 0.01 to RM 1,000,000; the date cannot be in the future; method `cash|bank`. Bank transfers need `bankRef`. Proof can be uploaded.
-  - **Allocation:** if it is a recovery, the written-off invoice is paid first (waived → paid, and the write-off's `recovered_cents` increases). Then outstanding invoices are paid **oldest due date first**. Any remainder becomes `credits` (overpayment).
-  - A receipt is always issued with the next number from `counters`, and parents are notified.
-- **Multi-school transfers:** each bursar records their own school's share with the same bank reference.
-- **Receipt cancellation** (School Admin, reason required) runs `reversePayment`:
-  - Allocations go back onto the invoices (recoveries go back to waived), and unused overpayment credit is voided.
-  - It is refused if that credit has already been used or refunded.
-- **Refund:**
-  - Requested against available credit, with a reason; the amount cannot exceed that credit.
-  - It is approved by a different user than the requester (no self-approval), and approval consumes the credit.
-- **Write-off** (School Admin, reason required): takes the selected (or all) unpaid and partial invoices, sets the outstanding amount to waived, and records a `write_offs` row. Later recoveries reduce it.
-- **Arrears and aging:** `agingReport` and `studentBalance`. A student who withdraws keeps that school's arrears at that school.
-
-### 6.7 Reminders and the daily job
+### 6.7 Daily job
 - **Cron:** runs daily at 18:00 UTC.
-- **`runDaily`, per active school:**
-  - Day 1: monthly invoices and retention flagging.
-  - The registration-generation date: registration invoices.
-  - Then reminders for all schools, then `purgeAuditLogs` (audit rows older than 3 months deleted), then `lapseOffers`.
-- **Reminders** cover active students with reminders on and overdue invoices.
-  - **Stages:** a reminder is created on day 3 and day 14 past due, then every 30 days after that.
-  - Days 3 and 14 are emailed to parents automatically.
-  - Stages of 30+ days are `pending_review` and notify the bursar and admin. A bursar or admin must release them (`POST /reminders/:id/release`) before they are sent.
+- **`runDaily`:** day 1 → retention flagging per active school; every day → `purgeAuditLogs` (audit rows older than 3 months deleted). `scheduled()` then runs `lapseOffers`.
 
 ### 6.8 Interview rubric (`admissions.js` RUBRIC, total 100, pass 40)
 | Section | Max | Items (max) |
@@ -321,7 +266,7 @@ Every item mark is required and limited to its maximum.
 The marking page has a sticky score bar with a gold submit button (the old green-on-green button was hard to see).
 
 ### 6.8a Classes, registration date and placement (CR-PR 2026-11-18)
-- **Classes:** Settings → Classes (School Admin; bursar can list). `GET/POST /classes`, `PATCH/DELETE /classes/:id`. Duplicate name → 409 `class_exists`. Delete with students → 409 `class_in_use` (deactivate instead). Inactive classes are not offered for new assignments but stay on existing students. All writes audited (`entity = class`).
+- **Classes:** Settings → Classes (School Admin). `GET/POST /classes`, `PATCH/DELETE /classes/:id`. Duplicate name → 409 `class_exists`. Delete with students → 409 `class_in_use` (deactivate instead). Inactive classes are not offered for new assignments but stay on existing students. All writes audited (`entity = class`).
 - **New student** (`POST /students`, registration, import): registration date (default today), an active class and a placement are required (`class_required|class_invalid|placement_required|placement_invalid|registration_date_*`). Re-registration of an existing student overwrites the three fields.
 - **Edit** (`PATCH /students/:id`): `classId`, `placement`, `registrationDate`; once sent they cannot be empty. A class change is audited with `class_id` and `class_name` before/after. Students created before the CR have no class until edited.
 - Students list filters `classId` and `placement`; reports `registration-list` and `student-records` include the three fields; the portal shows class and placement.
@@ -331,13 +276,12 @@ The marking page has a sticky score bar with a gold submit button (the old green
 - Feedback: anyone can send it from the button next to the language toggle (`POST /public/feedback`, multipart, max 3 image/PDF files of 5 MB). Anonymous senders pass Cloudflare Turnstile (skipped when `TURNSTILE_SECRET` is unset); a signed-in parent/asatizah gets the group from their role. Super Admin reviews it at `/app/feedback`: counts by status/type/group, filters, detail with files (`/documents/:id`), status + remark, delete (R2 files removed). Updates and deletes are audited; no emails.
 
 ### 6.9 Parent portal
-- `GET /portal/children`: one card per linked child, showing the school name, balance, credit, next payment and open invoices.
-  - **The total is the sum of the per-school balances.**
-- Child detail, receipt PDFs and the parent's own applications. All linked children across madrasahs show at once: parents have no madrasah switcher, no "Update contact details" (the `PATCH /portal/contact` endpoint remains) and no "Public site" menu link.
+- `GET /portal/children`: one card per linked child: name, madrasah, class, placement, registration date, status.
+- Child detail (student info and madrasah contact) and the parent's own applications. All linked children across madrasahs show at once: parents have no madrasah switcher, no "Update contact details" (the `PATCH /portal/contact` endpoint remains) and no "Public site" menu link.
 
 ### 6.10 Imports (School Admin)
 - **Templates:**
-  - students: `registration_date` (blank = today), `class` (required, an active class by name, case-insensitive), `placement` (required; key or BM/EN label); no phone, email or monthly fee
+  - students: `registration_date` (blank = today), `class` (required, an active class by name, case-insensitive), `placement` (required; key or BM/EN label); no phone or email
   - parents: includes `student_ic` to link
   - teachers: includes `ic`
 - **Dry run** (`POST /imports`):
@@ -367,6 +311,7 @@ The marking page has a sticky score bar with a gold submit button (the old green
   4. Backed up, then dropped, the `fee_plans` table.
   5. Re-masked `ic_masked` in 5 tables.
 - Backups sit in `migration_backups` (`json_object` rows) only while a migration runs; `migrateCr20261120` deletes the rows of every migration whose marker is set (CR-PR 2026-11-20 CR-7).
+- **`migrateRemoveFinance`** (marker `migration:remove-finance-2026-12-25`): backs up, then drops the finance tables (`invoices`, `invoice_lines`, `payments`, `payment_allocations`, `credits`, `receipts`, `refunds`, `write_offs`, `fee_adjustments`, `reminders`), the fee/schedule/bank/prefix columns of `schools` and `monthly_fee_cents/monthly_tracking/tracking_start/reminders_enabled` of `students`; deletes `bursar` roles (a user left with no role, parent or teacher record is set `inactive`), the `financial_record` retention row, finance template overrides and invoice/receipt counters. Existing databases keep `bursar` in the old `user_roles` CHECK (never written). The 2026-11-09 adjustment step is skipped when `fee_adjustments` is absent.
 - **`migrateCr20261121`**: creates `feedback`; once (marker `migration:cr-2026-11-21-upper-names`) uppercases `students.full_name`, `parents.full_name` and parent logins (`users.full_name`).
 - **`migrateCr20261120`**: creates `email_templates`, sets `retention_config.audit_log` to 3 months, clears finished migrations' backups. **`bootstrapSuperAdmin`** creates the first Super Admin from `BOOTSTRAP_ADMIN` when none is active (must change password).
 
@@ -374,13 +319,12 @@ The marking page has a sticky score bar with a gold submit button (the old green
 - `node --test "tests/**/*.test.mjs"` runs the real Worker against an in-memory `node:sqlite` D1 shim (`tests/helpers.mjs`).
 - Helpers: `api`, `raw`, `asUser`. `asUser` clears `must_change_password`.
 - `tests/fixtures/schema-v1.sql` is the pre-migration schema, used for migration tests.
-- Coverage: the parent spec (`parents.test.mjs`), CR 2026-11-09 (`cr-2026-11-09.test.mjs`), CR-PR 2026-11-11, CR-PR 2026-11-14, CR-PR 2026-11-17, CR-PR 2026-11-18, CR-PR 2026-11-20 and CR-PR 2026-11-21 (`cr-pr-2026-11-*.test.mjs`): 62 tests. `setup()` seeds an active class `cls_a`/`cls_b` ("Tahun 1") per school.
+- Coverage: the parent spec (`parents.test.mjs`), CR 2026-11-09 (`cr-2026-11-09.test.mjs`), CR-PR 2026-11-11, CR-PR 2026-11-14, CR-PR 2026-11-17, CR-PR 2026-11-18, CR-PR 2026-11-20 and CR-PR 2026-11-21 (`cr-pr-2026-11-*.test.mjs`), including the 2026-12-25 finance removal: 58 tests. `setup()` seeds an active class `cls_a`/`cls_b` ("Tahun 1") per school.
 
 ## 9. Known gaps and open questions
 - Parents and teachers created before IC became mandatory have no `ic_hash`, so IC search can't find them. Passport ICs hashed before the normaliser change were digits only and won't match.
 - `hashIc` is a peppered SHA-256, not an HMAC with a dedicated secret.
 - Welcome emails during large imports may hit the Workers subrequest limit.
-- No duplicate bank-reference warning within one school.
 - The School Admin manual (v0.2) and its screenshots are outside the repo.
 - Things I inferred but haven't confirmed with the business:
   - The reminder schedule (days 3 and 14, then every 30 days with review).

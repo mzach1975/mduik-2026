@@ -48,7 +48,7 @@ export default function ApplicationDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { t, date, dateTime, money, number, statusLabel } = useI18n();
+  const { t, date, dateTime, number, statusLabel } = useI18n();
   const { push } = useToast();
   const { data, loading, error, reload } = useApi(`/applications/${id}`);
   const { data: lookups } = useApi('/lookups');
@@ -536,10 +536,8 @@ function RegisterModal({ open, onClose, onDone, app }) {
         <StudentClassFields form={form} set={set} classes={classes} />
       </div>
       {!classesLoading && !classes.length && <NoClassesAlert />}
-      <Alert tone="info">{t('applications.feeFromSchool')}</Alert>
       <h4 className="detaillabel">{t('applications.parentInfo')}</h4>
       <ParentPicker value={parent} onChange={setParent} />
-      <Alert tone="warning">{t('applications.arrearsWarning')}</Alert>
     </Modal>
   );
 }

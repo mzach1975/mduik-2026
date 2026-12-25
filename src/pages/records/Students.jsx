@@ -7,9 +7,7 @@ import { useApi, useDebounced, buildQuery } from '../../hooks';
 import Icon from '../../components/Icon';
 import {
   Alert,
-  Badge,
   Card,
-  Checkbox,
   DataTable,
   ErrorState,
   Field,
@@ -26,7 +24,7 @@ import {
 import { PLACEMENTS, placementLabel, useClasses, StudentClassFields, NoClassesAlert, studentFieldsComplete, todayLocal } from '../../components/StudentFields';
 
 export default function Students() {
-  const { t, money, number, statusLabel } = useI18n();
+  const { t, number, statusLabel } = useI18n();
   const { user } = useAuth();
   const navigate = useNavigate();
   const { push } = useToast();
@@ -34,7 +32,6 @@ export default function Students() {
   const [search, setSearch] = useState(params.get('q') || '');
   const debounced = useDebounced(search);
   const status = params.get('status') || '';
-  const tracking = params.get('tracking') || '';
   const classId = params.get('classId') || '';
   const placement = params.get('placement') || '';
   const page = Number(params.get('page') || 1);
@@ -52,7 +49,7 @@ export default function Students() {
     }
   }, [debounced]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const query = useMemo(() => buildQuery({ q: debounced, status, tracking, classId, placement, page, pageSize: 20 }), [debounced, status, tracking, classId, placement, page]);
+  const query = useMemo(() => buildQuery({ q: debounced, status, classId, placement, page, pageSize: 20 }), [debounced, status, classId, placement, page]);
   const { data, loading, error, reload } = useApi(`/students${query}`);
   const isAdmin = user?.isSuper || user?.role === 'school_admin';
   const { classes } = useClasses();
@@ -91,11 +88,6 @@ export default function Students() {
               <option value="withdrawn">{t('students.withdrawn')}</option>
               <option value="graduated">{t('students.graduated')}</option>
             </Select>
-            <Select value={tracking} onChange={(e) => update('tracking', e.target.value)}>
-              <option value="">{t('common.all')} · {t('students.tracking')}</option>
-              <option value="on">{t('students.trackingOn')}</option>
-              <option value="off">{t('students.trackingOff')}</option>
-            </Select>
             <Select value={classId} onChange={(e) => update('classId', e.target.value)}>
               <option value="">{t('common.all')} · {t('students.class')}</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -128,29 +120,6 @@ export default function Students() {
                 },
                 { key: 'class_name', label: t('students.class'), render: (r) => r.class_name || '—' },
                 { key: 'placement', label: t('students.placement'), render: (r) => placementLabel(t, r.placement) },
-                {
-                  key: 'monthly_fee_cents',
-                  label: t('students.monthlyFee'),
-                  align: 'right',
-                  render: (r) => (
-                    <span className="stack-cell">
-                      <span>{money(r.monthly_fee_cents)}</span>
-                      {r.has_adjusted_rate ? <small>{t('students.adjustedRate')}</small> : null}
-                    </span>
-                  ),
-                },
-                {
-                  key: 'monthly_tracking',
-                  label: t('students.tracking'),
-                  render: (r) => <Badge tone={r.monthly_tracking ? 'green' : 'slate'} dot>{r.monthly_tracking ? t('students.trackingOn') : t('students.trackingOff')}</Badge>,
-                },
-                {
-                  key: 'outstanding',
-                  label: t('common.outstanding'),
-                  align: 'right',
-                  render: (r) => <span className={r.outstanding > 0 ? 'text-rose cell-strong' : 'cell-strong'}>{money(r.outstanding)}</span>,
-                },
-                { key: 'credit', label: t('common.credit'), align: 'right', render: (r) => (r.credit > 0 ? money(r.credit) : '—') },
                 { key: 'status', label: t('common.status'), render: (r) => <StatusBadge status={r.status} /> },
                 { key: 'go', label: '', align: 'right', render: () => <span className="rowaction"><Icon name="chevronRight" size={17} /></span> },
               ]}
@@ -169,7 +138,7 @@ function AddStudentModal({ open, onClose, onDone }) {
   const { t } = useI18n();
   const { push } = useToast();
   const [busy, setBusy] = useState(false);
-  const empty = { fullName: '', ic: '', dob: '', gender: '', address: '', monthlyTracking: false, registrationDate: todayLocal(), classId: '', placement: '' };
+  const empty = { fullName: '', ic: '', dob: '', gender: '', address: '', registrationDate: todayLocal(), classId: '', placement: '' };
   const { active: classes, loading: classesLoading } = useClasses(open);
   const [form, setForm] = useState(empty);
   const [icMatches, setIcMatches] = useState(null);
@@ -240,8 +209,6 @@ function AddStudentModal({ open, onClose, onDone }) {
       <div className="formgrid">
         <StudentClassFields form={form} set={set} classes={classes} />
       </div>
-      <Checkbox checked={form.monthlyTracking} onChange={(e) => set('monthlyTracking', e.target.checked)} label={t('students.trackingHint')} />
-      <Alert tone="info">{t('students.feeFromSchool')}</Alert>
       <Alert tone="info">{t('students.parentsLinkedLater')}</Alert>
       {icMatches && (
         <Alert tone="warning">

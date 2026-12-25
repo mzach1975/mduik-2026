@@ -1,4 +1,4 @@
-// Minimal, dependency-free PDF writer (A4) for receipts and reports.
+// Minimal, dependency-free PDF writer (A4) for reports.
 const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 
@@ -221,104 +221,6 @@ function hexToRgb(hex) {
   ];
 }
 
-function money(cents) {
-  return `RM ${(Number(cents || 0) / 100).toFixed(2)}`;
-}
-
-function fmtDate(d) {
-  if (!d) return '-';
-  return String(d).slice(0, 10);
-}
-
-export function buildReceiptPdf({ school, receipt, payment, student, parent, allocations, cancelled }) {
-  const doc = new PdfDoc({ title: `Receipt ${receipt.number}` });
-  const green = '#0f5132';
-  const gold = '#b8860b';
-
-  doc.rect(0, 0, PAGE_W, 108, { fill: green });
-  doc.text(40, 42, school?.name || 'MDUIK', { size: 19, bold: true, color: '#ffffff' });
-  doc.text(40, 62, `${school?.category === 'tahfiz' ? 'Tahfiz' : 'Pengajian Islam'} • ${school?.state || ''}`, {
-    size: 9,
-    color: '#d8f3e2',
-  });
-  doc.text(40, 80, school?.address || '', { size: 8, color: '#c7e6d5' });
-  doc.textRight(PAGE_W - 40, 45, 'RESIT RASMI', { size: 17, bold: true, color: '#ffffff' });
-  doc.textRight(PAGE_W - 40, 64, 'OFFICIAL RECEIPT', { size: 9, color: '#d8f3e2' });
-  doc.textRight(PAGE_W - 40, 84, receipt.number, { size: 11, bold: true, color: '#f5d67b' });
-
-  if (cancelled) {
-    doc.textCenter(PAGE_W / 2, 150, 'DIBATALKAN / CANCELLED', { size: 26, bold: true, color: '#b91c1c' });
-  }
-
-  let y = 132;
-  doc.text(40, y, 'No. Resit / Receipt No.', { size: 8, color: '#6b7280' });
-  doc.text(40, y + 14, receipt.number, { size: 11, bold: true });
-  doc.text(200, y, 'Tarikh / Date', { size: 8, color: '#6b7280' });
-  doc.text(200, y + 14, fmtDate(receipt.issued_at), { size: 11, bold: true });
-  doc.text(360, y, 'Kaedah / Method', { size: 8, color: '#6b7280' });
-  doc.text(360, y + 14, payment?.method === 'cash' ? 'Tunai / Cash' : 'Pindahan Bank / Bank Transfer', {
-    size: 11,
-    bold: true,
-  });
-
-  y += 42;
-  doc.line(40, y, PAGE_W - 40, y, { color: '#e5e7eb' });
-  y += 22;
-  doc.text(40, y, 'DITERIMA DARIPADA / RECEIVED FROM', { size: 8, color: '#6b7280' });
-  doc.text(40, y + 16, parent?.full_name || student?.full_name || '-', { size: 11, bold: true });
-  doc.text(40, y + 31, parent?.email || parent?.phone || '', { size: 9, color: '#4b5563' });
-
-  doc.text(330, y, 'UNTUK / FOR', { size: 8, color: '#6b7280' });
-  doc.text(330, y + 16, student?.full_name || '-', { size: 11, bold: true });
-  doc.text(330, y + 31, `ID: ${student?.id?.slice(-8) || '-'}`, { size: 9, color: '#4b5563' });
-
-  y += 58;
-  const rows = (allocations || []).map((a) => ({
-    invoice: a.number,
-    period: a.type === 'registration' ? `Registration ${a.period}` : a.period,
-    due: fmtDate(a.due_date),
-    amount: money(a.amount_cents),
-  }));
-  if (!rows.length) rows.push({ invoice: '-', period: 'Credit / advance', due: '-', amount: money(payment?.amount_cents) });
-  const afterTable = doc.table(
-    40,
-    y,
-    [
-      { label: 'Invois / Invoice', key: 'invoice', width: 170 },
-      { label: 'Perkara / Description', key: 'period', width: 190 },
-      { label: 'Tarikh Akhir', key: 'due', width: 90 },
-      { label: 'Jumlah', key: 'amount', width: 65 },
-    ],
-    rows,
-    { size: 9 },
-  );
-
-  y = afterTable + 24;
-  doc.rect(330, y, PAGE_W - 370, 54, { fill: '#f0f7f2', stroke: '#cfe3d6' });
-  doc.text(344, y + 20, 'JUMLAH DITERIMA / AMOUNT RECEIVED', { size: 8, color: '#4b5563' });
-  doc.textRight(PAGE_W - 50, y + 42, money(payment?.amount_cents), { size: 16, bold: true, color: green });
-  doc.text(40, y + 22, 'Nota / Notes', { size: 8, color: '#6b7280' });
-  doc.paragraph(40, y + 36, payment?.notes || 'Bayaran diterima dengan terima kasih. / Payment received with thanks.', 260, {
-    size: 8.5,
-    color: '#4b5563',
-  });
-
-  y += 90;
-  doc.line(40, y, PAGE_W - 40, y, { color: '#e5e7eb' });
-  y += 18;
-  doc.text(40, y, 'Ini adalah resit yang dijana oleh komputer. Tiada tandatangan diperlukan.', {
-    size: 8,
-    color: '#6b7280',
-  });
-  doc.text(40, y + 12, 'This is a computer-generated receipt. No signature is required.', { size: 8, color: '#6b7280' });
-  doc.text(40, PAGE_H - 40, `${school?.name || 'MDUIK'} • ${school?.email || ''} • ${school?.phone || ''}`, {
-    size: 7.5,
-    color: '#9ca3af',
-  });
-  doc.textRight(PAGE_W - 40, PAGE_H - 40, 'MDUIK Madrasah Administration System', { size: 7.5, color: '#9ca3af' });
-  return doc.finish();
-}
-
 export function buildReportPdf({ school, title, subtitle, columns, rows, meta = [], summary = [] }) {
   const doc = new PdfDoc({ title });
   const green = '#0f5132';
@@ -360,24 +262,4 @@ export function buildReportPdf({ school, title, subtitle, columns, rows, meta = 
   return doc.finish();
 }
 
-export function buildStatementPdf({ school, student, invoices, summary }) {
-  return buildReportPdf({
-    school,
-    title: 'Penyata Akaun / Statement',
-    subtitle: student?.full_name || '',
-    columns: [
-      { label: 'Invois', key: 'number', width: 110 },
-      { label: 'Jenis', key: 'type', width: 90 },
-      { label: 'Tempoh', key: 'period', width: 80 },
-      { label: 'Akhir', key: 'due_date', width: 80 },
-      { label: 'Jumlah', value: (r) => money(r.amount_cents), width: 80 },
-      { label: 'Dibayar', value: (r) => money(r.paid_cents + r.credited_cents), width: 80 },
-      { label: 'Baki', value: (r) => money(r.amount_cents - r.paid_cents - r.credited_cents - r.waived_cents), width: 80 },
-      { label: 'Status', key: 'status', width: 70 },
-    ],
-    rows: invoices,
-    summary,
-  });
-}
-
-export { PAGE_W, PAGE_H, money as pdfMoney, textWidth };
+export { PAGE_W, PAGE_H, textWidth };

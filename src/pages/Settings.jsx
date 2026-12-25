@@ -24,7 +24,7 @@ import {
 } from '../components/ui';
 
 export default function Settings() {
-  const { t, lang, setLang, money } = useI18n();
+  const { t, lang, setLang } = useI18n();
   const { user, patchUser } = useAuth();
   const { push } = useToast();
   const canSchool = user?.isSuper || user?.role === 'school_admin';
@@ -201,16 +201,6 @@ function SchoolSettings() {
       address: s.address || '',
       phone: s.phone || '',
       email: s.email || '',
-      monthly_fee: (s.monthly_fee_cents / 100).toFixed(2),
-      registration_fee: (s.registration_fee_cents / 100).toFixed(2),
-      monthly_due_day: String(s.monthly_due_day || 7),
-      reg_due_day: String(s.reg_due_day || 14),
-      bank_name: s.bank_name || '',
-      bank_account: s.bank_account || '',
-      payment_instructions_bm: s.payment_instructions_bm || '',
-      payment_instructions_en: s.payment_instructions_en || '',
-      invoice_prefix: s.invoice_prefix || 'INV',
-      receipt_prefix: s.receipt_prefix || 'RCP',
       status: s.status || 'active',
     });
   }, [data]);
@@ -236,16 +226,6 @@ function SchoolSettings() {
         address: form.address,
         phone: form.phone,
         email: form.email,
-        monthly_fee_cents: Math.round(Number(form.monthly_fee) * 100),
-        registration_fee_cents: Math.round(Number(form.registration_fee) * 100),
-        monthly_due_day: Number(form.monthly_due_day),
-        reg_due_day: Number(form.reg_due_day),
-        bank_name: form.bank_name,
-        bank_account: form.bank_account,
-        payment_instructions_bm: form.payment_instructions_bm,
-        payment_instructions_en: form.payment_instructions_en,
-        invoice_prefix: form.invoice_prefix,
-        receipt_prefix: form.receipt_prefix,
       });
       push(t('settings.schoolSaved'));
       await reload(true);
@@ -277,27 +257,6 @@ function SchoolSettings() {
         <Field label={t('common.email')}><Input type="email" value={form.email} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} /></Field>
         <Field label={t('common.address')} className="formgrid__full"><Textarea rows={2} value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} /></Field>
       </div>
-
-      <h4 className="detaillabel">{t('settings.feesTab')}</h4>
-      <p className="muted smalltext">{t('schools.feeHint')}</p>
-      <div className="formgrid">
-        <Field label={t('schools.monthlyFee')} hint="RM" required><Input type="number" min="0" step="0.01" value={form.monthly_fee} onChange={(e) => setForm((f) => ({ ...f, monthly_fee: e.target.value }))} /></Field>
-        <Field label={t('schools.registrationFee')} hint="RM" required><Input type="number" min="0" step="0.01" value={form.registration_fee} onChange={(e) => setForm((f) => ({ ...f, registration_fee: e.target.value }))} /></Field>
-        <Field label={t('schools.monthlyDueDay')} hint={t('settings.dueTitle')}><Input type="number" min="1" max="28" value={form.monthly_due_day} onChange={(e) => setForm((f) => ({ ...f, monthly_due_day: e.target.value }))} /></Field>
-        <Field label={t('schools.regDueDate')}><Input type="number" min="1" max="28" value={form.reg_due_day} onChange={(e) => setForm((f) => ({ ...f, reg_due_day: e.target.value }))} /></Field>
-        <Field label={t('schools.invoicePrefix')}><Input value={form.invoice_prefix} onChange={(e) => setForm((f) => ({ ...f, invoice_prefix: e.target.value }))} /></Field>
-        <Field label={t('schools.receiptPrefix')}><Input value={form.receipt_prefix} onChange={(e) => setForm((f) => ({ ...f, receipt_prefix: e.target.value }))} /></Field>
-      </div>
-
-      <h4 className="detaillabel">{t('schools.paymentTitle')}</h4>
-      <div className="formgrid">
-        <Field label={t('schools.bankName')}><Input value={form.bank_name} onChange={(e) => setForm((f) => ({ ...f, bank_name: e.target.value }))} /></Field>
-        <Field label={t('schools.bankAccount')}><Input value={form.bank_account} onChange={(e) => setForm((f) => ({ ...f, bank_account: e.target.value }))} /></Field>
-        <Field label={t('schools.instructionsBm')} className="formgrid__full"><Textarea rows={3} value={form.payment_instructions_bm} onChange={(e) => setForm((f) => ({ ...f, payment_instructions_bm: e.target.value }))} /></Field>
-        <Field label={t('schools.instructionsEn')} className="formgrid__full"><Textarea rows={3} value={form.payment_instructions_en} onChange={(e) => setForm((f) => ({ ...f, payment_instructions_en: e.target.value }))} /></Field>
-      </div>
-
-      <Alert tone="info">{t('settings.billingNote')}</Alert>
     </Card>
   );
 }

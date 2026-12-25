@@ -8,7 +8,6 @@ import {
   bad,
   json,
   parseCsv,
-  parseMoney,
   toCsv,
   downloadHeaders,
   pageParams,
@@ -23,7 +22,7 @@ import { audit } from '../lib/audit.js';
 import { planParent, commitParent, linkParentToStudent, ensureParentLogin } from '../lib/parents.js';
 import { findContactMatches, checkNewPerson, message, ensureLogin } from '../lib/people.js';
 import { planTeacher, commitTeacher, addMembership } from '../lib/teachers.js';
-import { flagRetentionRecords, runDaily, createInvoice, dueDateFor } from '../lib/finance.js';
+import { flagRetentionRecords, runDaily } from '../lib/maintenance.js';
 import { notify } from '../lib/notify.js';
 import { TEMPLATES as EMAIL_TEMPLATES, getTemplate, unknownVars } from '../lib/templates.js';
 import { placementKey, activeClassByName, registrationDateError, studentFieldMessage } from '../lib/students.js';
@@ -375,7 +374,6 @@ const TEMPLATES = {
   students: ['full_name', 'ic', 'dob', 'gender', 'address', 'registration_date', 'class', 'placement', 'parent_name', 'parent_ic', 'parent_email', 'parent_phone', 'status'],
   parents: ['full_name', 'ic', 'email', 'phone', 'address', 'student_ic'],
   teachers: ['full_name', 'ic', 'email', 'phone'],
-  'opening-balances': ['student_name', 'student_ic', 'amount', 'due_date', 'description'],
 };
 
 admin.get('/imports/templates/:type', (c) => {
@@ -496,14 +494,6 @@ async function validateImport(env, schoolId, type, rows) {
         const st = await findSchoolStudent(env, schoolId, { ic: sraw, name: r.student_name });
         if (!st) errors.push('Pelajar tidak dijumpai / student not found');
         else r.student_id = st.id;
-      }
-    } else if (type === 'opening-balances') {
-      const sraw = await sealIc(env, r, 'student_ic');
-      if (!r.student_name && !sraw) errors.push('Nama atau No. IC / Pasport pelajar diperlukan / student name or IC / Passport No. required');
-      if (!r.amount || parseMoney(r.amount) <= 0) errors.push('Jumlah baki tidak sah / invalid balance amount');
-      if (r.student_name || sraw) {
-        const st = await findSchoolStudent(env, schoolId, { ic: sraw, name: r.student_name });
-        if (!st) errors.push('Pelajar tidak dijumpai / student not found');
       }
     }
     results.push({ row: i + 2, data: r, errors, duplicates });
@@ -627,8 +617,8 @@ admin.post('/imports/:id/confirm', requireRoles('school_admin'), async (c) => {
         studentId = id('std');
         await env.DB.prepare(
           `INSERT INTO students (id, school_id, full_name, ic_hash, ic_enc, ic_masked, dob, gender, address,
-            monthly_fee_cents, monthly_tracking, status, import_batch_id, registration_date, class_id, placement, created_at)
-           VALUES (?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,?)`,
+            status, import_batch_id, registration_date, class_id, placement, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         )
           .bind(
             studentId,
@@ -661,20 +651,6 @@ admin.post('/imports/:id/confirm', requireRoles('school_admin'), async (c) => {
       if (!teacher) parentSkipped++;
       else if (teacher.created) inserted++;
       else linked++;
-    } else if (batch.type === 'opening-balances') {
-      const st = await findSchoolStudent(env, auth.activeSchool, { ic: await openIc(env, r, 'student_ic'), name: r.student_name });
-      if (!st) continue;
-      await createInvoice(env, {
-        schoolId: auth.activeSchool,
-        studentId: st.id,
-        type: 'opening',
-        period: `OPEN-${batch.id.slice(-8)}`,
-        issueDate: today(),
-        dueDate: r.due_date || today(),
-        amountCents: parseMoney(r.amount),
-        description: r.description || 'Baki permulaan / Opening balance',
-      });
-      inserted++;
     }
   }
   const summary = { imported: inserted, linked, parentSkipped, duplicateAction, duplicateReason: duplicateReason || null };
@@ -744,7 +720,7 @@ admin.post('/backups', requireRoles('school_admin'), async (c) => {
   if (!auth.isSuper) return bad('Hanya Super Admin. / Super Admin only.', 403);
   const body = await readJson(c);
   const type = body.type === 'incremental' ? 'incremental' : 'full';
-  const tables = ['schools', 'users', 'user_roles', 'students', 'parents', 'parent_students', 'teachers', 'teacher_schools', 'applications', 'interviews', 'scores', 'decisions', 'invoices', 'invoice_lines', 'payments', 'payment_allocations', 'credits', 'receipts', 'refunds', 'write_offs', 'fee_adjustments', 'notifications', 'audit_logs', 'import_batches', 'retention_records'];
+  const tables = ['schools', 'users', 'user_roles', 'students', 'parents', 'parent_students', 'teachers', 'teacher_schools', 'applications', 'interviews', 'scores', 'decisions', 'notifications', 'audit_logs', 'import_batches', 'retention_records'];
   const dump = { generatedAt: nowIso(), type, tables: {} };
   for (const t of tables) {
     const { results } = await c.env.DB.prepare(`SELECT * FROM ${t} LIMIT 20000`).all();
@@ -787,7 +763,7 @@ function documentResponse(body, doc) {
   });
 }
 
-admin.post('/documents', requireRoles('school_admin', 'bursar'), async (c) => {
+admin.post('/documents', requireRoles('school_admin'), async (c) => {
   const auth = c.get('auth');
   if (!auth.activeSchool) return bad('Pilih madrasah dahulu. / Select a madrasah first.');
   let form;
@@ -835,7 +811,7 @@ admin.post('/documents', requireRoles('school_admin', 'bursar'), async (c) => {
   return json({ id: docId, filename: file.name, size: file.size }, 201);
 });
 
-admin.get('/documents/:id', requireRoles('school_admin', 'bursar'), async (c) => {
+admin.get('/documents/:id', requireRoles('school_admin'), async (c) => {
   const auth = c.get('auth');
   const doc = await c.env.DB.prepare('SELECT * FROM documents WHERE id = ?').bind(c.req.param('id')).first();
   if (!doc) return bad('Fail tidak dijumpai. / File not found.', 404);
@@ -855,7 +831,7 @@ admin.get('/documents/:id', requireRoles('school_admin', 'bursar'), async (c) =>
   return bad('Fail tidak tersedia. / File unavailable.', 404);
 });
 
-admin.get('/documents', requireRoles('school_admin', 'bursar'), async (c) => {
+admin.get('/documents', requireRoles('school_admin'), async (c) => {
   const auth = c.get('auth');
   const ownerType = c.req.query('ownerType');
   const ownerId = c.req.query('ownerId');
@@ -873,7 +849,7 @@ admin.get('/lookups', async (c) => {
   const empty = { teachers: [], parents: [], students: [] };
   if (!auth.activeSchool) return json(empty);
   const role = auth.isSuper ? 'super_admin' : auth.roleInSchool;
-  if (!['super_admin', 'school_admin', 'bursar', 'teacher'].includes(role)) return json(empty);
+  if (!['super_admin', 'school_admin', 'teacher'].includes(role)) return json(empty);
   const teachers = await c.env.DB.prepare(
     `SELECT t.id, t.full_name, t.user_id FROM teacher_schools tm JOIN teachers t ON t.id = tm.teacher_id
      WHERE tm.school_id = ? AND tm.status = 'active' ORDER BY t.full_name`,
